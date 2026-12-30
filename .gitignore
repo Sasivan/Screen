@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.blend
+*.blend1
+/*.png
+kit-inspect/
+assets/
+public/models/
+public/textures/
+agent-reach
