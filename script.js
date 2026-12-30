@@ -1,121 +1,110 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { SCENE_CONFIG } from "./src/elements/14_paletteAndConfig.js";
 import { createTrunkAndBranches } from "./src/elements/01_trunkAndBranches.js";
 import { createSwirlingMapleCanopy } from "./src/elements/_swirlingCanopy.js";
+import { createHillTerrain, getTerrainHeight } from "./src/elements/12_hillTerrain.js";
 import { createHillsideBoulders } from "./src/elements/06_hillsideBoulders.js";
 import { createGroundPebbles } from "./src/elements/07_groundPebbles.js";
 import { createDryGrassShort, updateGrassWind } from "./src/elements/08_dryGrassShort.js";
 import { createDryGrassTall } from "./src/elements/09_dryGrassTall.js";
 import { createFallenLeafPatches } from "./src/elements/10_fallenLeafPatches.js";
 import { createFloatingLeafParticles } from "./src/elements/11_floatingLeafParticles.js";
-import { createHillTerrain, getTerrainHeight } from "./src/elements/12_hillTerrain.js";
 import { createSkyboxAndClouds } from "./src/elements/13_skyboxAndClouds.js";
+import {
+  DEFAULT_PRESET,
+  loadScenePreset,
+  loadAutumnMapleGLB,
+  disposeObjectResources,
+} from "./src/foundation/assetLoader.js";
+import { createCameraController, CAMERA_PRESETS } from "./src/foundation/cameraController.js";
+import { createLightingRig, enhanceGLBMaterials } from "./src/foundation/lightingAndMaterials.js";
+import { createQualityManager, detectRecommendedQuality } from "./src/foundation/qualityManager.js";
+import { createLoadingOverlay } from "./src/foundation/loadingOverlay.js";
 
 const canvas = document.querySelector("#scene");
-const status = document.querySelector("#scene-status");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  powerPreference: "default",
+});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMappingExposure = DEFAULT_PRESET.sun.exposure;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 160);
-const target = new THREE.Vector3(0.18, 2.75, -0.35);
-camera.position.set(0.08, 2.35, 12.65);
+const camera = new THREE.PerspectiveCamera(44, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.1, 160);
 
-const controls = new OrbitControls(camera, canvas);
-controls.target.copy(target);
-controls.enableDamping = true;
-controls.dampingFactor = 0.065;
-controls.enablePan = false;
-controls.minDistance = 6.5;
-controls.maxDistance = 26;
-controls.minPolarAngle = 0.12;
-controls.maxPolarAngle = Math.PI * 0.65;
-controls.update();
-controls.saveState();
+const cameraCtrl = createCameraController({
+  camera,
+  domElement: canvas,
+  presetConfig: DEFAULT_PRESET.camera,
+});
 
-const hemiLight = new THREE.HemisphereLight(0xaad9ff, 0xa84319, 1.25);
-scene.add(hemiLight);
-const sun = new THREE.DirectionalLight(0xfff2d6, 2.55);
-sun.position.set(...SCENE_CONFIG.sunDirection);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1536, 1536);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 48;
-sun.shadow.camera.left = -14;
-sun.shadow.camera.right = 14;
-sun.shadow.camera.top = 15;
-sun.shadow.camera.bottom = -12;
-sun.shadow.bias = -0.00035;
-sun.shadow.normalBias = 0.025;
-scene.add(sun);
+const lighting = createLightingRig({ scene, renderer });
+const loaderUI = createLoadingOverlay("scene-loader");
 
-const rimLight = new THREE.DirectionalLight(0xffcf88, 0.92);
-rimLight.position.set(10, 9, -11);
-scene.add(rimLight);
-
-const frontFill = new THREE.DirectionalLight(0xffe0b2, 0.65);
-frontFill.position.set(4, 5, 12);
-scene.add(frontFill);
-
+// Atmospheric environment & ground details complementing the loaded GLB scene
 const sky = createSkyboxAndClouds();
-const terrain = createHillTerrain({ size: 136, depth: 136, centerZ: 0, segments: 128 });
-
-const tree = new THREE.Group();
-tree.name = "SwirlingAutumnMaple";
-const [treeX, , treeZ] = SCENE_CONFIG.treePosition;
-tree.position.set(treeX, getTerrainHeight(treeX, treeZ) - 0.14, treeZ);
-
-const trunk = createTrunkAndBranches();
-const canopy = createSwirlingMapleCanopy({ sprigCount: 3400, edgeLeafCount: 3200 });
-tree.add(trunk, canopy);
-
 const boulders = createHillsideBoulders();
 const pebbles = createGroundPebbles({ count: 32 });
 const shortGrass = createDryGrassShort({ count: 1600 });
 const tallGrass = createDryGrassTall({ count: 560 });
 const fallenLeaves = createFallenLeafPatches({ count: 10000 });
 const fallingLeaves = createFloatingLeafParticles({ count: 36 });
-scene.add(sky, terrain, tree, boulders, pebbles, shortGrass, tallGrass, fallenLeaves, fallingLeaves.mesh);
+scene.add(sky, boulders, pebbles, shortGrass, tallGrass, fallenLeaves, fallingLeaves.mesh);
 
-if (status) status.hidden = true;
+// Classic exact reference tree, scaly bark, wind-animated swirling leaves & terrain (commit 3ab3a09 default!)
+const classicGroup = new THREE.Group();
+classicGroup.name = "ClassicAutumnMapleScene";
+const classicTerrain = createHillTerrain({ size: 136, depth: 136, centerZ: 0, segments: 128 });
+const classicTree = new THREE.Group();
+classicTree.name = "ClassicSwirlingMaple";
+const [treeX, , treeZ] = SCENE_CONFIG.treePosition;
+classicTree.position.set(treeX, getTerrainHeight(treeX, treeZ) - 0.14, treeZ);
+const classicTrunk = createTrunkAndBranches();
+const classicCanopy = createSwirlingMapleCanopy({ sprigCount: 3400, edgeLeafCount: 3200 });
+classicTree.add(classicTrunk, classicCanopy);
+classicGroup.add(classicTerrain, classicTree);
+scene.add(classicGroup);
 
-// --- Modular Control Dock + Interactive Live Solar Orbit System ---
-const DEFAULT_SUN = {
-  azimuth: -56,
-  elevation: 34,
-  intensity: 1.0,
-  warmth: 0,
-  exposure: 1.08,
-  shadows: true,
-  speed: 1.0,
-  rotation: false,
-  revolution: false,
-};
+let activeSource = "classic"; // 'classic' = exact commit 3ab3a09 look (default), 'glb' = loaded autumn-maple.glb
+let loadedRoot = null;
+let loadedInfo = null;
+let enhancedMats = null;
+let loadedPreset = structuredClone(DEFAULT_PRESET);
+let lastLoadWarning = null;
+let loadError = null;
+let isReady = false;
 
+function setSceneSource(src) {
+  activeSource = src === "glb" && loadedRoot ? "glb" : "classic";
+  classicGroup.visible = activeSource === "classic";
+  if (loadedRoot) loadedRoot.visible = activeSource === "glb";
+  sourceBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.source === activeSource));
+}
+
+const qualityMgr = createQualityManager({
+  renderer,
+  scene,
+  camera,
+  sunLight: lighting.sunLight,
+  lighting,
+  getMaterials: () => enhancedMats?.materials || [],
+});
+
+// --- Modular Control Dock State ---
 const sunState = {
-  ...DEFAULT_SUN,
+  ...DEFAULT_PRESET.sun,
   revPhase: 0.35,
   trail: [],
 };
 
-const sunDirVec = new THREE.Vector3();
-const sunColorObj = new THREE.Color();
-const sunHighCol = new THREE.Color("#FFF6DF");
-const sunMidCol = new THREE.Color("#FFD288");
-const sunLowCol = new THREE.Color("#FF9242");
-const coolTintCol = new THREE.Color("#D6ECFF");
-const warmTintCol = new THREE.Color("#FF9A3C");
-
+// DOM references
 const dockToggle = document.querySelector("#dock-toggle");
 const dockBody = document.querySelector("#dock-body");
 const statusDot = document.querySelector("#sun-status-dot");
+
 const sunToggle = document.querySelector("#sun-toggle");
 const sunPanel = document.querySelector("#sun-panel");
 const sunPhase = document.querySelector("#sun-phase");
@@ -141,7 +130,30 @@ const rotationBtn = document.querySelector("#sun-rotation");
 const revolutionBtn = document.querySelector("#sun-revolution");
 const shadowsBtn = document.querySelector("#sun-shadows");
 const resetSunBtn = document.querySelector("#sun-reset");
-const presetBtns = Array.from(document.querySelectorAll(".sun-preset"));
+const sunPresetBtns = Array.from(document.querySelectorAll(".sun-preset"));
+
+const cameraToggle = document.querySelector("#camera-toggle");
+const cameraPanel = document.querySelector("#camera-panel");
+const cameraBadge = document.querySelector("#camera-badge");
+const cameraPresetBtns = Array.from(document.querySelectorAll(".camera-preset"));
+const cameraResetBtn = document.querySelector("#camera-reset");
+
+const qualityToggle = document.querySelector("#quality-toggle");
+const qualityPanel = document.querySelector("#quality-panel");
+const qualityBadge = document.querySelector("#quality-badge");
+const qualityNote = document.querySelector("#quality-note");
+const qualityBtns = Array.from(document.querySelectorAll(".quality-btn"));
+const qDprInput = document.querySelector("#q-dpr");
+const qDprVal = document.querySelector("#q-dpr-val");
+const qShadowsBtn = document.querySelector("#q-shadows");
+const qShadowSizeBtns = Array.from(document.querySelectorAll("[data-shadow-size]"));
+const qShadowFilterBtns = Array.from(document.querySelectorAll("[data-shadow-filter]"));
+const qAnisoBtns = Array.from(document.querySelectorAll("[data-aniso]"));
+const qIblBtn = document.querySelector("#q-ibl");
+const qBloomBtn = document.querySelector("#q-bloom");
+const qBloomInput = document.querySelector("#q-bloom-strength");
+const qBloomVal = document.querySelector("#q-bloom-val");
+const sourceBtns = Array.from(document.querySelectorAll("[data-source]"));
 
 const exportToggle = document.querySelector("#export-toggle");
 const exportPanel = document.querySelector("#export-panel");
@@ -174,48 +186,16 @@ function applySunState(next = {}, syncInputs = true) {
   sunState.exposure = THREE.MathUtils.clamp(sunState.exposure, 0.75, 1.45);
   sunState.speed = THREE.MathUtils.clamp(sunState.speed, 0.2, 3.0);
 
-  const azRad = THREE.MathUtils.degToRad(sunState.azimuth);
-  const elRad = THREE.MathUtils.degToRad(sunState.elevation);
-  const cosEl = Math.cos(elRad);
-  sunDirVec.set(
-    Math.sin(azRad) * cosEl,
-    Math.sin(elRad),
-    Math.cos(azRad) * cosEl,
-  ).normalize();
-
-  const elevNorm = THREE.MathUtils.clamp((sunState.elevation - 8) / (88 - 8), 0, 1);
-  if (elevNorm < 0.45) {
-    sunColorObj.copy(sunLowCol).lerp(sunMidCol, elevNorm / 0.45);
-  } else {
-    sunColorObj.copy(sunMidCol).lerp(sunHighCol, (elevNorm - 0.45) / 0.55);
+  const { sunDirVec, sunColorObj, elevNorm } = lighting.applySun(sunState);
+  if (Object.prototype.hasOwnProperty.call(next, "shadows")) {
+    qualityMgr.setShadowsAllowed(sunState.shadows);
   }
-  const wNorm = sunState.warmth / 100;
-  if (wNorm > 0) {
-    sunColorObj.lerp(warmTintCol, wNorm * 0.6);
-  } else if (wNorm < 0) {
-    sunColorObj.lerp(coolTintCol, -wNorm * 0.6);
-  }
-
-  // Update physical Three.js lighting + shadows + exposure
-  sun.position.copy(sunDirVec).multiplyScalar(22);
-  sun.color.copy(sunColorObj);
-  sun.intensity = (1.85 + elevNorm * 0.9) * sunState.intensity;
-  sun.castShadow = sunState.shadows;
-  renderer.shadowMap.enabled = sunState.shadows;
-  renderer.toneMappingExposure = sunState.exposure;
-
-  rimLight.position.set(-sunDirVec.x * 16, Math.max(4, sunDirVec.y * 10), -sunDirVec.z * 16);
-  rimLight.intensity = 0.72 + sunState.intensity * 0.24;
-  frontFill.intensity = 0.48 + sunState.intensity * 0.18;
-  hemiLight.intensity = (0.85 + elevNorm * 0.42) * THREE.MathUtils.lerp(0.85, 1.15, (sunState.intensity - 0.4) / 1.8);
-
-  // Sync custom GLSL shaders across trunk, canopy, sky, and drifting leaves
-  trunk.userData.setSun?.(sunDirVec, sunColorObj);
-  canopy.userData.setSun?.(sunDirVec, sunColorObj, elevNorm);
+  enhancedMats?.updateFoliageWarmth(elevNorm);
+  classicTrunk.userData.setSun?.(sunDirVec, sunColorObj);
+  classicCanopy.userData.setSun?.(sunDirVec, sunColorObj, elevNorm);
   sky.userData.setSun?.(sunDirVec, sunColorObj, elevNorm);
   fallingLeaves.setSun?.(sunDirVec);
 
-  // Sync UI controls & live status readouts
   if (syncInputs) {
     if (azInput) azInput.value = String(Math.round(sunState.azimuth));
     if (elInput) elInput.value = String(Math.round(sunState.elevation));
@@ -243,14 +223,13 @@ function applySunState(next = {}, syncInputs = true) {
   revolutionBtn?.setAttribute("aria-pressed", String(sunState.revolution));
   shadowsBtn?.setAttribute("aria-pressed", String(sunState.shadows));
 
-  presetBtns.forEach((btn) => {
+  sunPresetBtns.forEach((btn) => {
     const match =
       Math.abs(Number(btn.dataset.az) - sunState.azimuth) < 3 &&
       Math.abs(Number(btn.dataset.el) - sunState.elevation) < 3;
     btn.classList.toggle("is-active", match);
   });
 
-  // Record orbital motion trail point
   const prev = sunState.trail[sunState.trail.length - 1];
   if (!prev || Math.abs(prev.az - sunState.azimuth) > 1.2 || Math.abs(prev.el - sunState.elevation) > 0.8) {
     sunState.trail.push({ az: sunState.azimuth, el: sunState.elevation });
@@ -258,15 +237,16 @@ function applySunState(next = {}, syncInputs = true) {
   }
 }
 
-// --- Live Interactive Orbital Plane Canvas ---
+// --- Live Interactive Solar Orbit Plane Canvas ---
 function projectOrbitPoint(azDeg, elDeg, cx, cy, rx, ry, maxH) {
   const azRad = THREE.MathUtils.degToRad(azDeg);
   const elRad = THREE.MathUtils.degToRad(elDeg);
   const cosEl = Math.cos(elRad);
-  const px = cx + Math.sin(azRad) * cosEl * rx;
-  const py = cy + Math.cos(azRad) * cosEl * ry - Math.sin(elRad) * maxH;
-  const depth = Math.cos(azRad) * cosEl; // >0 in front, <0 behind
-  return { x: px, y: py, depth };
+  return {
+    x: cx + Math.sin(azRad) * cosEl * rx,
+    y: cy + Math.cos(azRad) * cosEl * ry - Math.sin(elRad) * maxH,
+    depth: Math.cos(azRad) * cosEl,
+  };
 }
 
 function drawOrbitCanvas(elapsedSec) {
@@ -282,7 +262,6 @@ function drawOrbitCanvas(elapsedSec) {
 
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle dynamic sky gradient reacting to sun elevation
   const elevNorm = THREE.MathUtils.clamp((sunState.elevation - 8) / 80, 0, 1);
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, elevNorm > 0.3 ? "#0c4287" : "#1c2d5c");
@@ -291,7 +270,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle stars on upper dome when low sun
   if (elevNorm < 0.35) {
     ctx.fillStyle = `rgba(255,255,255,${(0.35 - elevNorm) * 1.4})`;
     for (let i = 0; i < 16; i++) {
@@ -303,7 +281,6 @@ function drawOrbitCanvas(elapsedSec) {
     }
   }
 
-  // Horizon / orbital plane disc
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
@@ -317,7 +294,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
   ctx.stroke();
 
-  // Inner grid ring
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
   ctx.setLineDash([5, 6]);
@@ -326,7 +302,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Crosshair cardinal axes on the plane
   ctx.beginPath();
   ctx.moveTo(cx - rx, cy);
   ctx.lineTo(cx + rx, cy);
@@ -337,7 +312,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.stroke();
   ctx.restore();
 
-  // Cardinal labels
   ctx.fillStyle = "rgba(255,255,255,0.68)";
   ctx.font = "700 18px Segoe UI, sans-serif";
   ctx.textAlign = "center";
@@ -347,7 +321,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.fillText("W", cx - rx - 18, cy);
   ctx.fillText("E", cx + rx + 18, cy);
 
-  // Tilted seasonal orbital ellipse (revolution track at current elevation!)
   ctx.beginPath();
   const trackTilt = sunState.revolution ? Math.sin(sunState.revPhase * 0.7) * 14 : 0;
   for (let i = 0; i <= 64; i++) {
@@ -368,7 +341,6 @@ function drawOrbitCanvas(elapsedSec) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Motion trail comet-tail behind the sun
   if (sunState.trail.length > 1) {
     for (let i = 1; i < sunState.trail.length; i++) {
       const p0 = projectOrbitPoint(sunState.trail[i - 1].az, sunState.trail[i - 1].el, cx, cy, rx, ry, maxH);
@@ -387,7 +359,6 @@ function drawOrbitCanvas(elapsedSec) {
   const sunPt = projectOrbitPoint(sunState.azimuth, sunState.elevation, cx, cy, rx, ry, maxH);
   const gndPt = projectOrbitPoint(sunState.azimuth, 0, cx, cy, rx, ry, maxH);
 
-  // Subtle vertical drop-line to plane + golden ray toward center tree
   const drawRay = () => {
     ctx.beginPath();
     ctx.moveTo(sunPt.x, sunPt.y);
@@ -414,18 +385,13 @@ function drawOrbitCanvas(elapsedSec) {
     ctx.fill();
   };
 
-  // Stylized center autumn maple hill marker (drawn in front if sun is behind!)
   const drawTree = () => {
     ctx.fillStyle = "rgba(18, 10, 8, 0.25)";
     ctx.beginPath();
     ctx.ellipse(cx + (cx - sunPt.x) * 0.08, cy + 2, 22, 8, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Trunk
     ctx.fillStyle = "#523524";
     ctx.fillRect(cx - 4, cy - 18, 8, 20);
-
-    // Crown lobes
     const crownGrad = ctx.createRadialGradient(
       cx + Math.sin(THREE.MathUtils.degToRad(sunState.azimuth)) * 9,
       cy - 30,
@@ -445,10 +411,9 @@ function drawOrbitCanvas(elapsedSec) {
     ctx.fill();
   };
 
-  // Live glowing pulsing sun orb
   const drawSun = () => {
     const pulse = 1 + Math.sin(elapsedSec * 3.4) * 0.08;
-    const cssCol = `#${sunColorObj.getHexString()}`;
+    const cssCol = `#${lighting.sunLight.color.getHexString()}`;
     const halo = ctx.createRadialGradient(sunPt.x, sunPt.y, 4, sunPt.x, sunPt.y, 34 * pulse);
     halo.addColorStop(0, "rgba(255, 250, 220, 0.95)");
     halo.addColorStop(0.32, "rgba(255, 195, 70, 0.55)");
@@ -467,7 +432,6 @@ function drawOrbitCanvas(elapsedSec) {
     ctx.stroke();
   };
 
-  // Proper depth sorting so sun orbits naturally behind & in front of the tree!
   if (sunPt.depth < 0) {
     drawRay();
     drawSun();
@@ -479,7 +443,6 @@ function drawOrbitCanvas(elapsedSec) {
   }
 }
 
-// Dragging directly inside the live orbit canvas sets azimuth & elevation smoothly!
 let orbitDragging = false;
 function updateSunFromOrbitPointer(e) {
   if (!orbitCanvas) return;
@@ -487,7 +450,7 @@ function updateSunFromOrbitPointer(e) {
   const x = (e.clientX - rect.left) / rect.width;
   const y = (e.clientY - rect.top) / rect.height;
   const az = (x - 0.5) * 320;
-  const el = THREE.MathUtils.clamp((0.86 - y) / 0.72 * 80 + 8, 8, 88);
+  const el = THREE.MathUtils.clamp(((0.86 - y) / 0.72) * 80 + 8, 8, 88);
   applySunState({ azimuth: az, elevation: el });
 }
 
@@ -504,39 +467,160 @@ orbitCanvas?.addEventListener("pointermove", (e) => {
 const stopOrbitDrag = (e) => {
   if (!orbitDragging) return;
   orbitDragging = false;
-  if (orbitCanvas?.hasPointerCapture(e.pointerId)) {
-    orbitCanvas.releasePointerCapture(e.pointerId);
-  }
+  if (orbitCanvas?.hasPointerCapture(e.pointerId)) orbitCanvas.releasePointerCapture(e.pointerId);
 };
 orbitCanvas?.addEventListener("pointerup", stopOrbitDrag);
 orbitCanvas?.addEventListener("pointercancel", stopOrbitDrag);
 
-// --- Dock & Section Toggles ---
-function setDockOpen(open) {
-  if (!dockBody || !dockToggle) return;
-  dockBody.hidden = !open;
-  dockToggle.setAttribute("aria-expanded", String(open));
-  if (open) drawOrbitCanvas(performance.now() * 0.001);
+// --- Dock Section Toggles ---
+function setSection(panel, toggle, open) {
+  if (!panel || !toggle) return;
+  panel.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  if (open && panel === sunPanel) drawOrbitCanvas(performance.now() * 0.001);
 }
 
-function setSunSectionOpen(open) {
-  if (!sunPanel || !sunToggle) return;
-  sunPanel.hidden = !open;
-  sunToggle.setAttribute("aria-expanded", String(open));
+function setDockOpen(open) {
+  setSection(dockBody, dockToggle, open);
   if (open) drawOrbitCanvas(performance.now() * 0.001);
 }
 
 function setPanelOpen(open) {
   setDockOpen(open);
-  if (open) setSunSectionOpen(true);
+  if (open) setSection(sunPanel, sunToggle, true);
 }
 
-function setExportSectionOpen(open) {
-  if (!exportPanel || !exportToggle) return;
-  exportPanel.hidden = !open;
-  exportToggle.setAttribute("aria-expanded", String(open));
-}
+dockToggle?.addEventListener("click", () => setDockOpen(Boolean(dockBody?.hidden)));
+sunToggle?.addEventListener("click", () => setSection(sunPanel, sunToggle, Boolean(sunPanel?.hidden)));
+cameraToggle?.addEventListener("click", () => setSection(cameraPanel, cameraToggle, Boolean(cameraPanel?.hidden)));
+qualityToggle?.addEventListener("click", () => setSection(qualityPanel, qualityToggle, Boolean(qualityPanel?.hidden)));
+exportToggle?.addEventListener("click", () => setSection(exportPanel, exportToggle, Boolean(exportPanel?.hidden)));
 
+// Camera UI wiring
+cameraCtrl.onChange((id) => {
+  const def = CAMERA_PRESETS[id] || CAMERA_PRESETS.default;
+  if (cameraBadge) cameraBadge.textContent = def.label;
+  cameraPresetBtns.forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.camera === id);
+  });
+});
+cameraPresetBtns.forEach((btn) => {
+  btn.addEventListener("click", () => cameraCtrl.goToPreset(btn.dataset.camera));
+});
+cameraResetBtn?.addEventListener("click", () => cameraCtrl.reset());
+document.querySelector("#reset-view")?.addEventListener("click", () => cameraCtrl.reset());
+
+// Quality UI wiring (Default / Low / Medium / High / Manual + individual feature option bars)
+qualityMgr.onChange((q) => {
+  if (qualityBadge) qualityBadge.textContent = q.label;
+  if (qualityNote) {
+    const sh = q.shadowsEnabled ? `${q.shadowMapSize}px ${q.shadowFilter.toUpperCase()}` : "No shadows";
+    qualityNote.textContent = `${q.maxPixelRatio.toFixed(2).replace(/\.00$/, ".0")}× DPR · ${sh}${q.environmentIBL ? " · IBL" : ""}${q.bloomEnabled ? " · Bloom" : ""}`;
+  }
+  qualityBtns.forEach((btn) => {
+    const active = btn.dataset.quality === q.id;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  if (qDprInput) qDprInput.value = String(q.maxPixelRatio);
+  if (qDprVal) qDprVal.textContent = `${q.maxPixelRatio.toFixed(2).replace(/\.00$/, ".0")}×`;
+  if (qShadowsBtn) {
+    qShadowsBtn.setAttribute("aria-pressed", String(q.shadowsEnabled));
+    qShadowsBtn.textContent = q.shadowsEnabled ? "On" : "Off";
+  }
+  qShadowSizeBtns.forEach((b) => b.classList.toggle("is-active", Number(b.dataset.shadowSize) === q.shadowMapSize));
+  qShadowFilterBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.shadowFilter === q.shadowFilter));
+  qAnisoBtns.forEach((b) => b.classList.toggle("is-active", Number(b.dataset.aniso) === q.requestedAnisotropy));
+  if (qIblBtn) {
+    qIblBtn.setAttribute("aria-pressed", String(q.environmentIBL));
+    qIblBtn.textContent = q.environmentIBL ? "On" : "Off";
+  }
+  if (qBloomBtn) {
+    qBloomBtn.setAttribute("aria-pressed", String(q.bloomEnabled));
+    qBloomBtn.textContent = q.bloomEnabled ? "On" : "Off";
+  }
+  if (qBloomInput) qBloomInput.value = String(q.bloomStrength);
+  if (qBloomVal) qBloomVal.textContent = q.bloomStrength.toFixed(2);
+  if (shadowsBtn) shadowsBtn.setAttribute("aria-pressed", String(q.shadowsEnabled));
+});
+qualityBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const id = btn.dataset.quality;
+    if (id === "default") setSceneSource("classic");
+    qualityMgr.apply(id);
+    qualityMgr.render();
+  });
+});
+sourceBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setSceneSource(btn.dataset.source);
+    if (activeSource === "glb") {
+      qualityMgr.setManual({});
+    }
+    qualityMgr.render();
+  });
+});
+qDprInput?.addEventListener("input", () => {
+  qualityMgr.setManual({ maxPixelRatio: Number(qDprInput.value) });
+  qualityMgr.render();
+});
+qShadowsBtn?.addEventListener("click", () => {
+  const next = !qualityMgr.getState().shadowsEnabled;
+  sunState.shadows = next;
+  qualityMgr.setManual({ shadows: next });
+  qualityMgr.render();
+});
+qShadowSizeBtns.forEach((b) => b.addEventListener("click", () => {
+  qualityMgr.setManual({ shadowMapSize: Number(b.dataset.shadowSize) });
+  qualityMgr.render();
+}));
+qShadowFilterBtns.forEach((b) => b.addEventListener("click", () => {
+  qualityMgr.setManual({ shadowFilter: b.dataset.shadowFilter });
+  qualityMgr.render();
+}));
+qAnisoBtns.forEach((b) => b.addEventListener("click", () => {
+  qualityMgr.setManual({ anisotropy: Number(b.dataset.aniso) });
+  qualityMgr.render();
+}));
+qIblBtn?.addEventListener("click", () => {
+  qualityMgr.setManual({ useEnvironmentIBL: !qualityMgr.getState().environmentIBL });
+  qualityMgr.render();
+});
+qBloomBtn?.addEventListener("click", () => {
+  qualityMgr.setManual({ postProcessing: !qualityMgr.getState().bloomEnabled });
+  qualityMgr.render();
+});
+qBloomInput?.addEventListener("input", () => {
+  qualityMgr.setManual({ postProcessing: true, bloomStrength: Number(qBloomInput.value) });
+  qualityMgr.render();
+});
+
+// Sun UI wiring
+azInput?.addEventListener("input", () => applySunState({ azimuth: Number(azInput.value) }, false));
+elInput?.addEventListener("input", () => applySunState({ elevation: Number(elInput.value) }, false));
+intensityInput?.addEventListener("input", () => applySunState({ intensity: Number(intensityInput.value) }, false));
+warmthInput?.addEventListener("input", () => applySunState({ warmth: Number(warmthInput.value) }, false));
+exposureInput?.addEventListener("input", () => applySunState({ exposure: Number(exposureInput.value) }, false));
+speedInput?.addEventListener("input", () => applySunState({ speed: Number(speedInput.value) }, false));
+rotationBtn?.addEventListener("click", () => applySunState({ rotation: !sunState.rotation }, false));
+revolutionBtn?.addEventListener("click", () => applySunState({ revolution: !sunState.revolution }, false));
+shadowsBtn?.addEventListener("click", () => applySunState({ shadows: !sunState.shadows }, false));
+resetSunBtn?.addEventListener("click", () => {
+  sunState.trail = [];
+  applySunState({ ...loadedPreset.sun });
+});
+sunPresetBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applySunState({
+      rotation: false,
+      revolution: false,
+      azimuth: Number(btn.dataset.az),
+      elevation: Number(btn.dataset.el),
+    });
+  });
+});
+
+// --- Export Module ---
 function setExportStatus(msg) {
   if (exportStatus) exportStatus.textContent = msg;
 }
@@ -555,10 +639,13 @@ function triggerDownload(blob, filename) {
 function buildPresetPayload() {
   return {
     scene: "Autumn Maple — Interactive 3D Scene",
+    version: 1,
+    asset: loadedPreset.asset,
     exportedAt: new Date().toISOString(),
     camera: {
       position: camera.position.toArray().map((n) => Number(n.toFixed(3))),
-      target: controls.target.toArray().map((n) => Number(n.toFixed(3))),
+      target: cameraCtrl.controls.target.toArray().map((n) => Number(n.toFixed(3))),
+      fov: camera.fov,
     },
     sun: {
       azimuth: Math.round(sunState.azimuth * 10) / 10,
@@ -571,11 +658,12 @@ function buildPresetPayload() {
       rotation: sunState.rotation,
       revolution: sunState.revolution,
     },
+    quality: qualityMgr.getState().id,
   };
 }
 
 function exportPngSnapshot() {
-  renderer.render(scene, camera);
+  qualityMgr.render();
   canvas.toBlob((blob) => {
     if (!blob) {
       setExportStatus("Could not capture PNG.");
@@ -586,99 +674,27 @@ function exportPngSnapshot() {
   }, "image/png");
 }
 
-function buildExportableGroup() {
-  const exportRoot = new THREE.Group();
-  exportRoot.name = "AutumnMapleScene";
-
-  // Clone sculpted trunk & branches with standard glTF-compatible bark material
-  const treeClone = new THREE.Group();
-  treeClone.name = "SwirlingAutumnMaple";
-  treeClone.position.copy(tree.position);
-
-  const barkSourceMat = trunk.children[0]?.material;
-  const barkMap = barkSourceMat?.uniforms?.uMap?.value || null;
-  const barkBump = barkSourceMat?.uniforms?.uBump?.value || null;
-  const stdBark = new THREE.MeshStandardMaterial({
-    name: "MapleBark",
-    color: barkMap ? 0xffffff : 0x5d4332,
-    map: barkMap,
-    bumpMap: barkBump,
-    bumpScale: 0.04,
-    roughness: 0.9,
-    metalness: 0.0,
-  });
-
-  trunk.children.forEach((child, idx) => {
-    if (!child.isMesh) return;
-    const m = new THREE.Mesh(child.geometry, stdBark);
-    m.name = idx === 0 ? "TrunkAndMainBranches" : `Twig_${idx}`;
-    treeClone.add(m);
-  });
-
-  // Include canopy instanced foliage converted to glTF-compatible standard material
-  canopy.traverse((obj) => {
-    if (!obj.isInstancedMesh) return;
-    const map = obj.material?.uniforms?.uMap?.value || null;
-    const stdLeaf = new THREE.MeshStandardMaterial({
-      name: `${obj.name || "Leaves"}_Mat`,
-      map,
-      alphaTest: 0.4,
-      side: THREE.DoubleSide,
-      roughness: 0.72,
-      metalness: 0.0,
-    });
-    const inst = new THREE.InstancedMesh(obj.geometry, stdLeaf, obj.count);
-    inst.name = obj.name || "MapleFoliage";
-    inst.instanceMatrix.copy(obj.instanceMatrix);
-    if (obj.instanceColor) inst.instanceColor = obj.instanceColor;
-    treeClone.add(inst);
-  });
-  exportRoot.add(treeClone);
-
-  // Include boulders & hillside terrain meshes cleanly
-  const cloneStatic = (src, name) => {
-    const grp = new THREE.Group();
-    grp.name = name;
-    src.traverse((obj) => {
-      if (!obj.isMesh || obj.isInstancedMesh) return;
-      const mat = obj.material?.isShaderMaterial
-        ? new THREE.MeshStandardMaterial({ color: 0xb3431c, roughness: 0.95 })
-        : obj.material;
-      const m = new THREE.Mesh(obj.geometry, mat);
-      m.position.copy(obj.position);
-      m.rotation.copy(obj.rotation);
-      m.scale.copy(obj.scale);
-      grp.add(m);
-    });
-    if (grp.children.length > 0) exportRoot.add(grp);
-  };
-  cloneStatic(boulders, "HillsideBoulders");
-  cloneStatic(terrain, "HillTerrain");
-
-  return exportRoot;
-}
-
 function exportSceneGlb() {
-  if (!exportGlbBtn) return;
-  exportGlbBtn.disabled = true;
-  setExportStatus("Building autumn-maple.glb...");
+  if (!loadedRoot) {
+    setExportStatus("Model not loaded yet.");
+    return Promise.resolve({ ok: false, error: "not loaded" });
+  }
+  if (exportGlbBtn) exportGlbBtn.disabled = true;
+  setExportStatus("Exporting autumn-maple.glb...");
   const exporter = new GLTFExporter();
-  const root = buildExportableGroup();
-
   return new Promise((resolve) => {
     exporter.parse(
-      root,
+      loadedRoot,
       (result) => {
         const blob = new Blob([result], { type: "model/gltf-binary" });
         triggerDownload(blob, "autumn-maple.glb");
-        const mb = (blob.size / (1024 * 1024)).toFixed(2);
-        setExportStatus(`Saved autumn-maple.glb (${mb} MB)`);
-        exportGlbBtn.disabled = false;
+        setExportStatus(`Saved autumn-maple.glb (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`);
+        if (exportGlbBtn) exportGlbBtn.disabled = false;
         resolve({ ok: true, bytes: blob.size });
       },
       (err) => {
         setExportStatus(`GLB export failed: ${err?.message || err}`);
-        exportGlbBtn.disabled = false;
+        if (exportGlbBtn) exportGlbBtn.disabled = false;
         resolve({ ok: false, error: String(err) });
       },
       { binary: true },
@@ -688,8 +704,7 @@ function exportSceneGlb() {
 
 function exportPresetJson() {
   const json = JSON.stringify(buildPresetPayload(), null, 2);
-  const blob = new Blob([json], { type: "application/json" });
-  triggerDownload(blob, "autumn-maple-preset.json");
+  triggerDownload(new Blob([json], { type: "application/json" }), "autumn-maple-preset.json");
   setExportStatus("Saved autumn-maple-preset.json");
   return json;
 }
@@ -705,130 +720,89 @@ async function copyPresetJson() {
   return json;
 }
 
-dockToggle?.addEventListener("click", () => {
-  setDockOpen(Boolean(dockBody?.hidden));
-});
-sunToggle?.addEventListener("click", () => {
-  setSunSectionOpen(Boolean(sunPanel?.hidden));
-});
-exportToggle?.addEventListener("click", () => {
-  setExportSectionOpen(Boolean(exportPanel?.hidden));
-});
 exportPngBtn?.addEventListener("click", exportPngSnapshot);
 exportGlbBtn?.addEventListener("click", () => { exportSceneGlb(); });
 exportJsonBtn?.addEventListener("click", exportPresetJson);
 copyJsonBtn?.addEventListener("click", () => { copyPresetJson(); });
 
-// Sliders & controls
-azInput?.addEventListener("input", () => applySunState({ azimuth: Number(azInput.value) }, false));
-elInput?.addEventListener("input", () => applySunState({ elevation: Number(elInput.value) }, false));
-intensityInput?.addEventListener("input", () => applySunState({ intensity: Number(intensityInput.value) }, false));
-warmthInput?.addEventListener("input", () => applySunState({ warmth: Number(warmthInput.value) }, false));
-exposureInput?.addEventListener("input", () => applySunState({ exposure: Number(exposureInput.value) }, false));
-speedInput?.addEventListener("input", () => applySunState({ speed: Number(speedInput.value) }, false));
+// --- Phase 1 Async Initialization (Preset + Original GLB + Quality + Error Recovery) ---
+async function initializeScene({ glbUrlOverride, presetUrlOverride } = {}) {
+  isReady = false;
+  loadError = null;
+  loaderUI.showLoading("Initializing Autumn Maple scene...");
 
-rotationBtn?.addEventListener("click", () => {
-  applySunState({ rotation: !sunState.rotation }, false);
-});
-revolutionBtn?.addEventListener("click", () => {
-  applySunState({ revolution: !sunState.revolution }, false);
-});
-shadowsBtn?.addEventListener("click", () => {
-  applySunState({ shadows: !sunState.shadows }, false);
-});
-resetSunBtn?.addEventListener("click", () => {
-  sunState.trail = [];
-  applySunState({ ...DEFAULT_SUN });
-});
-presetBtns.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    applySunState({
-      rotation: false,
-      revolution: false,
-      azimuth: Number(btn.dataset.az),
-      elevation: Number(btn.dataset.el),
+  try {
+    const { preset, warning } = await loadScenePreset(
+      presetUrlOverride || "/presets/autumn-maple-preset.json",
+      (pct, msg) => loaderUI.setProgress(pct, msg),
+    );
+    loadedPreset = preset;
+    lastLoadWarning = warning;
+
+    // Restore camera & sun from JSON preset
+    cameraCtrl.applyPresetConfig(preset.camera);
+    applySunState({ ...preset.sun });
+
+    // Load original GLB (preserving EXT_mesh_gpu_instancing + embedded textures + hierarchy)
+    const targetGlb = glbUrlOverride || preset.asset || "/models/autumn-maple.glb";
+    const { root, info } = await loadAutumnMapleGLB(targetGlb, {
+      onProgress: (pct, msg) => loaderUI.setProgress(pct, msg),
     });
-  });
-});
 
-document.querySelector("#reset-view")?.addEventListener("click", () => controls.reset());
+    // Replace previous loaded model cleanly if retrying
+    if (loadedRoot) {
+      scene.remove(loadedRoot);
+      disposeObjectResources(loadedRoot);
+    }
 
-// Open dock on wide desktop screens, collapsed on compact viewports
-setPanelOpen(window.innerWidth >= 900);
-applySunState({ ...DEFAULT_SUN });
-drawOrbitCanvas(0);
+    loadedRoot = root;
+    loadedInfo = info;
+    enhancedMats = enhanceGLBMaterials(info);
+    scene.add(loadedRoot);
+
+    // Apply initial graphics quality tier & show exact commit 3ab3a09 look as Default!
+    const initialQuality = preset.quality || detectRecommendedQuality();
+    setSceneSource("classic");
+    qualityMgr.apply(initialQuality);
+    applySunState({ ...preset.sun });
+
+    sky.position.copy(camera.position);
+    qualityMgr.render();
+    drawOrbitCanvas(0);
+
+    isReady = true;
+    loaderUI.showSuccess("Scene ready");
+  } catch (err) {
+    loadError = err?.message || String(err);
+    loaderUI.showError(loadError, () => {
+      initializeScene({ presetUrlOverride });
+    });
+  }
+}
+
+// Also skip applySunState shadow churn inside initializeScene before GLB loads
+const initialDockOpen = window.innerWidth >= 900;
+setPanelOpen(initialDockOpen);
+
+function resize() {
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  qualityMgr.resize(width, height);
+  if (isReady) {
+    sky.position.copy(camera.position);
+    qualityMgr.render();
+  }
+}
+window.addEventListener("resize", resize);
+resize();
 
 let rafId = 0;
 let paused = false;
-
-window.__AUTUMN_SCENE__ = {
-  ready: true,
-  pause() {
-    paused = true;
-    cancelAnimationFrame(rafId);
-  },
-  resume() {
-    if (!paused) return;
-    paused = false;
-    previous = performance.now();
-    rafId = requestAnimationFrame(animate);
-  },
-  setView(pos, lookAt) {
-    camera.position.set(pos[0], pos[1], pos[2]);
-    controls.target.set(lookAt[0], lookAt[1], lookAt[2]);
-    controls.update();
-    sky.position.copy(camera.position);
-    renderer.render(scene, camera);
-  },
-  setSun(azimuth, elevation, extra = {}) {
-    applySunState({ azimuth, elevation, ...extra });
-    drawOrbitCanvas(performance.now() * 0.001);
-    renderer.render(scene, camera);
-  },
-  setPanelOpen(open) {
-    setPanelOpen(open);
-    drawOrbitCanvas(performance.now() * 0.001);
-  },
-  setDockOpen(open) {
-    setDockOpen(open);
-  },
-  setSunSectionOpen(open) {
-    setSunSectionOpen(open);
-  },
-  setExportSectionOpen(open) {
-    setExportSectionOpen(open);
-  },
-  exportPresetJson() {
-    return buildPresetPayload();
-  },
-  exportSceneGlb,
-  resetView() {
-    controls.reset();
-    renderer.render(scene, camera);
-  },
-  setTime(elapsedSec, dtSec = 0.016) {
-    canopy.userData.update?.(elapsedSec);
-    updateGrassWind(shortGrass.material, elapsedSec);
-    updateGrassWind(tallGrass.material, elapsedSec + 0.8);
-    fallingLeaves.update(elapsedSec, dtSec);
-    sky.userData.update?.(elapsedSec);
-    drawOrbitCanvas(elapsedSec);
-    renderer.render(scene, camera);
-  },
-  getTreeCenter() {
-    return [tree.position.x, tree.position.y + 2.95, tree.position.z];
-  },
-  getState() {
-    return {
-      cameraPos: camera.position.toArray(),
-      target: controls.target.toArray(),
-      treePos: tree.position.toArray(),
-      sun: { ...sunState, trail: undefined },
-    };
-  },
-};
-
 let previous = performance.now();
+
 function animate(now) {
   if (paused) return;
   rafId = requestAnimationFrame(animate);
@@ -851,25 +825,136 @@ function animate(now) {
     applySunState(next);
   }
 
-  canopy.userData.update?.(elapsed);
+  classicCanopy.userData.update?.(elapsed);
   updateGrassWind(shortGrass.material, elapsed);
   updateGrassWind(tallGrass.material, elapsed + 0.8);
   fallingLeaves.update(elapsed, dt);
   sky.userData.update?.(elapsed);
-  controls.update();
+  cameraCtrl.update(dt);
   sky.position.copy(camera.position);
   drawOrbitCanvas(elapsed);
-  renderer.render(scene, camera);
+  qualityMgr.render();
 }
 
-function resize() {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-  renderer.setSize(width, height, false);
-}
-window.addEventListener("resize", resize);
-resize();
-renderer.render(scene, camera);
+// Clean resource disposal on page unload
+window.addEventListener("beforeunload", () => {
+  cancelAnimationFrame(rafId);
+  cameraCtrl.dispose();
+  qualityMgr.dispose();
+  lighting.dispose();
+  if (loadedRoot) disposeObjectResources(loadedRoot);
+  disposeObjectResources(classicGroup);
+  renderer.dispose();
+});
+
+// Read-only test & inspection API
+window.__AUTUMN_SCENE__ = {
+  get ready() {
+    return isReady;
+  },
+  get error() {
+    return loadError;
+  },
+  pause() {
+    paused = true;
+    cancelAnimationFrame(rafId);
+  },
+  resume() {
+    if (!paused) return;
+    paused = false;
+    previous = performance.now();
+    rafId = requestAnimationFrame(animate);
+  },
+  setView(pos, lookAt) {
+    cameraCtrl.setImmediate(pos, lookAt);
+    sky.position.copy(camera.position);
+    qualityMgr.render();
+  },
+  setCameraPreset(id, instant = true) {
+    cameraCtrl.goToPreset(id, { instant });
+    sky.position.copy(camera.position);
+    qualityMgr.render();
+  },
+  setQuality(id) {
+    const state = qualityMgr.apply(id);
+    qualityMgr.render();
+    return state;
+  },
+  setManualQuality(partial) {
+    const state = qualityMgr.setManual(partial);
+    qualityMgr.render();
+    return state;
+  },
+  setSceneSource(src) {
+    setSceneSource(src);
+    qualityMgr.render();
+    return activeSource;
+  },
+  setSun(azimuth, elevation, extra = {}) {
+    applySunState({ azimuth, elevation, ...extra });
+    drawOrbitCanvas(performance.now() * 0.001);
+    qualityMgr.render();
+  },
+  setPanelOpen(open) {
+    setPanelOpen(open);
+  },
+  setDockOpen(open) {
+    setDockOpen(open);
+  },
+  setSectionOpen(name, open) {
+    if (name === "sun") setSection(sunPanel, sunToggle, open);
+    if (name === "camera") setSection(cameraPanel, cameraToggle, open);
+    if (name === "quality") setSection(qualityPanel, qualityToggle, open);
+    if (name === "export") setSection(exportPanel, exportToggle, open);
+  },
+  resetView() {
+    cameraCtrl.reset({ instant: true });
+    sky.position.copy(camera.position);
+    qualityMgr.render();
+  },
+  setTime(elapsedSec, dtSec = 0.016) {
+    classicCanopy.userData.update?.(elapsedSec);
+    updateGrassWind(shortGrass.material, elapsedSec);
+    updateGrassWind(tallGrass.material, elapsedSec + 0.8);
+    fallingLeaves.update(elapsedSec, dtSec);
+    sky.userData.update?.(elapsedSec);
+    drawOrbitCanvas(elapsedSec);
+    qualityMgr.render();
+  },
+  reloadAsset(glbUrl, presetUrl) {
+    return initializeScene({ glbUrlOverride: glbUrl, presetUrlOverride: presetUrl });
+  },
+  exportPresetJson: buildPresetPayload,
+  exportSceneGlb,
+  getTreeCenter() {
+    return loadedInfo?.groups?.tree
+      ? [loadedInfo.groups.tree.position.x, loadedInfo.groups.tree.position.y + 2.95, loadedInfo.groups.tree.position.z]
+      : [0.2, 3.6, -0.5];
+  },
+  getState() {
+    return {
+      ready: isReady,
+      error: loadError,
+      warning: lastLoadWarning,
+      cameraPreset: cameraCtrl.getActivePreset(),
+      source: activeSource,
+      cameraPos: camera.position.toArray(),
+      target: cameraCtrl.controls.target.toArray(),
+      sun: { ...sunState, trail: undefined },
+      quality: qualityMgr.getState(),
+      glbInfo: loadedInfo
+        ? {
+            nodeCount: loadedInfo.nodeCount,
+            meshCount: loadedInfo.meshCount,
+            instancedMeshes: loadedInfo.instancedMeshes,
+            totalInstances: loadedInfo.totalInstances,
+            materialCount: loadedInfo.materialCount,
+            textureCount: loadedInfo.textureCount,
+          }
+        : null,
+    };
+  },
+};
+
+initializeScene();
 rafId = requestAnimationFrame(animate);

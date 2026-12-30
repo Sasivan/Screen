@@ -1,0 +1,26 @@
+{
+  "scene": "Autumn Maple — Interactive 3D Scene",
+  "version": 1,
+  "asset": "/models/autumn-maple.glb",
+  "camera": {
+    "position": [0.08, 2.35, 12.65],
+    "target": [0.18, 2.75, -0.35],
+    "fov": 44,
+    "minDistance": 5.2,
+    "maxDistance": 28,
+    "minPolarAngle": 0.12,
+    "maxPolarAngle": 1.72
+  },
+  "sun": {
+    "azimuth": -56,
+    "elevation": 34,
+    "intensity": 1.0,
+    "warmth": 0,
+    "exposure": 1.08,
+    "shadows": true,
+    "speed": 1.0,
+    "rotation": false,
+    "revolution": false
+  },
+  "quality": "default"
+}

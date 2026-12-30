@@ -1,0 +1,209 @@
+// src/foundation/lightingAndMaterials.js
+// Configures warm autumn environmental lighting (directional sun, hemisphere bounce,
+// rim/fill lights, subtle PMREM RoomEnvironment IBL) and non-destructively refines
+// loaded GLB materials WITHOUT stripping embedded textures or EXT_mesh_gpu_instancing.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+function boostInstanceColors(instancedMesh, satBoost = 1.18, lumLift = 1.10) {
+  if (!instancedMesh?.instanceColor) return;
+  const arr = instancedMesh.instanceColor.array;
+  const stride = instancedMesh.instanceColor.itemSize || 3;
+  for (let i = 0; i < arr.length; i += stride) {
+    const r = arr[i];
+    const g = arr[i + 1];
+    const b = arr[i + 2];
+    const luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    arr[i] = THREE.MathUtils.clamp((luma + (r - luma) * satBoost) * lumLift, 0, 1.35);
+    arr[i + 1] = THREE.MathUtils.clamp((luma + (g - luma) * satBoost) * lumLift, 0, 1.35);
+    arr[i + 2] = THREE.MathUtils.clamp((luma + (b - luma) * satBoost) * lumLift, 0, 1.35);
+  }
+  instancedMesh.instanceColor.needsUpdate = true;
+}
+
+export function createLightingRig({ scene, renderer }) {
+  // Subtle RoomEnvironment IBL created lazily only for High quality (keeps Low/Medium fast on integrated GPUs)
+  let pmrem = null;
+  let envTex = null;
+
+  function setEnvironmentEnabled(enabled) {
+    if (enabled) {
+      if (!envTex) {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      }
+      scene.environment = envTex;
+      scene.environmentIntensity = 0.28;
+    } else {
+      scene.environment = null;
+      scene.environmentIntensity = 0;
+    }
+  }
+
+  const hemiLight = new THREE.HemisphereLight(0xaad9ff, 0xa84319, 1.15);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff0d0, 2.5);
+  sunLight.position.set(-12, 16, 10);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 48;
+  sunLight.shadow.camera.left = -14;
+  sunLight.shadow.camera.right = 14;
+  sunLight.shadow.camera.top = 15;
+  sunLight.shadow.camera.bottom = -12;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.03;
+  scene.add(sunLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffcf88, 0.92);
+  rimLight.position.set(10, 9, -11);
+  scene.add(rimLight);
+
+  const frontFill = new THREE.DirectionalLight(0xffe0b2, 0.62);
+  frontFill.position.set(4, 5, 12);
+  scene.add(frontFill);
+
+  const sunHighCol = new THREE.Color('#FFF6DF');
+  const sunMidCol = new THREE.Color('#FFD288');
+  const sunLowCol = new THREE.Color('#FF9242');
+  const coolTintCol = new THREE.Color('#D6ECFF');
+  const warmTintCol = new THREE.Color('#FF9A3C');
+  const sunDirVec = new THREE.Vector3();
+  const sunColorObj = new THREE.Color();
+
+  function applySun({ azimuth, elevation, intensity, warmth, exposure }) {
+    const azRad = THREE.MathUtils.degToRad(azimuth);
+    const elRad = THREE.MathUtils.degToRad(elevation);
+    const cosEl = Math.cos(elRad);
+    sunDirVec.set(
+      Math.sin(azRad) * cosEl,
+      Math.sin(elRad),
+      Math.cos(azRad) * cosEl,
+    ).normalize();
+
+    const elevNorm = THREE.MathUtils.clamp((elevation - 8) / 80, 0, 1);
+    if (elevNorm < 0.45) {
+      sunColorObj.copy(sunLowCol).lerp(sunMidCol, elevNorm / 0.45);
+    } else {
+      sunColorObj.copy(sunMidCol).lerp(sunHighCol, (elevNorm - 0.45) / 0.55);
+    }
+    const wNorm = warmth / 100;
+    if (wNorm > 0) sunColorObj.lerp(warmTintCol, wNorm * 0.6);
+    else if (wNorm < 0) sunColorObj.lerp(coolTintCol, -wNorm * 0.6);
+
+    sunLight.position.copy(sunDirVec).multiplyScalar(22);
+    sunLight.color.copy(sunColorObj);
+    sunLight.intensity = (1.95 + elevNorm * 0.85) * intensity;
+
+    rimLight.position.set(-sunDirVec.x * 16, Math.max(4, sunDirVec.y * 10), -sunDirVec.z * 16);
+    rimLight.intensity = 0.72 + intensity * 0.28;
+    frontFill.intensity = 0.46 + intensity * 0.20;
+    hemiLight.intensity = (0.85 + elevNorm * 0.40) * THREE.MathUtils.lerp(0.85, 1.15, (intensity - 0.4) / 1.8);
+    scene.environmentIntensity = scene.environment ? THREE.MathUtils.clamp(0.22 + elevNorm * 0.14, 0.16, 0.42) : 0;
+    renderer.toneMappingExposure = exposure;
+
+    return { sunDirVec, sunColorObj, elevNorm };
+  }
+
+  return {
+    sunLight,
+    hemiLight,
+    rimLight,
+    frontFill,
+    applySun,
+    setEnvironmentEnabled,
+    dispose() {
+      scene.environment = null;
+      envTex?.dispose();
+      pmrem?.dispose();
+      scene.remove(hemiLight, sunLight, rimLight, frontFill);
+    },
+  };
+}
+
+/**
+ * Non-destructively enhances embedded GLB materials (foliage, bark, terrain)
+ * while preserving every embedded texture, alphaMask, and EXT_mesh_gpu_instancing buffer.
+ */
+export function enhanceGLBMaterials(info) {
+  const touchedMaterials = [];
+  const foliageMaterials = [];
+  const seen = new Set();
+
+  // Foliage instanced meshes: preserve PNG textures + instanceColor, enrich vibrancy & warmth
+  for (const mesh of info.groups.foliageMeshes) {
+    mesh.castShadow = false; // huge win for integrated GPUs; crown casts subtle shadow via trunk/core
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+
+    // Subtle lift on linear instance colors without washing out ruby shadow pockets
+    boostInstanceColors(mesh, 1.16, 1.14);
+
+    const mat = mesh.material;
+    if (mat && !seen.has(mat)) {
+      seen.add(mat);
+      if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+      mat.side = THREE.DoubleSide;
+      mat.alphaTest = mat.alphaTest || 0.4;
+      mat.transparent = false;
+      mat.roughness = 0.68;
+      mat.metalness = 0.0;
+      // Gentle warm subsurface bounce keeps shadowed sides lively under any orbit angle
+      mat.emissive = new THREE.Color('#2a0b03');
+      mat.emissiveIntensity = 0.24;
+      mat.envMapIntensity = 0.55;
+      mat.needsUpdate = true;
+      touchedMaterials.push(mat);
+      foliageMaterials.push(mat);
+    }
+  }
+
+  // Trunk & branches: preserve embedded bark texture & bump map, refine warm sunlit depth
+  for (const mesh of info.groups.trunkMeshes) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const mat = mesh.material;
+    if (mat && !seen.has(mat)) {
+      seen.add(mat);
+      if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+      mat.color = new THREE.Color('#e2c09e');
+      mat.roughness = 0.86;
+      mat.metalness = 0.0;
+      mat.emissive = new THREE.Color('#1c1009');
+      mat.emissiveIntensity = 0.24;
+      if (mat.bumpMap) mat.bumpScale = 0.06;
+      mat.envMapIntensity = 0.48;
+      mat.needsUpdate = true;
+      touchedMaterials.push(mat);
+    }
+  }
+
+  // Hillside terrain: preserve embedded ground texture, enable shadow reception
+  for (const mesh of info.groups.terrainMeshes) {
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    const mat = mesh.material;
+    if (mat && !seen.has(mat)) {
+      seen.add(mat);
+      if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+      mat.roughness = 0.92;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.32;
+      mat.needsUpdate = true;
+      touchedMaterials.push(mat);
+    }
+  }
+
+  return {
+    materials: touchedMaterials,
+    foliageMaterials,
+    updateFoliageWarmth(elevNorm) {
+      const emInt = 0.24 + (1 - elevNorm) * 0.20;
+      for (const m of foliageMaterials) {
+        m.emissiveIntensity = emInt;
+      }
+    },
+  };
+}

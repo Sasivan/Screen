@@ -5,6 +5,7 @@ dist/
 /*.png
 kit-inspect/
 assets/
-public/models/
+public/models/*
+!public/models/autumn-maple.glb
 public/textures/
 agent-reach
