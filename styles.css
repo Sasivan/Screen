@@ -172,26 +172,57 @@ button:focus-visible {
   border-radius: 16px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(30, 88, 138, 0.35) transparent;
+  scrollbar-color: transparent transparent;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.dock-body:hover,
+.dock-body:focus-within {
+  scrollbar-color: rgba(30, 88, 138, 0.40) transparent;
 }
 
 .dock-body[hidden] {
   display: none;
 }
 
-.dock-body::-webkit-scrollbar {
+.dock-body::-webkit-scrollbar,
+.sun-panel::-webkit-scrollbar,
+.module-body::-webkit-scrollbar,
+.export-panel::-webkit-scrollbar {
   width: 5px;
 }
 
-.dock-body::-webkit-scrollbar-thumb {
+.dock-body::-webkit-scrollbar-track,
+.sun-panel::-webkit-scrollbar-track,
+.module-body::-webkit-scrollbar-track,
+.export-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dock-body::-webkit-scrollbar-thumb,
+.sun-panel::-webkit-scrollbar-thumb,
+.module-body::-webkit-scrollbar-thumb,
+.export-panel::-webkit-scrollbar-thumb {
   border-radius: 99px;
-  background: rgba(30, 88, 138, 0.32);
+  background: transparent;
+  transition: background 180ms ease;
+}
+
+.dock-body:hover::-webkit-scrollbar-thumb,
+.dock-body:focus-within::-webkit-scrollbar-thumb,
+.sun-panel:hover::-webkit-scrollbar-thumb,
+.sun-panel:focus-within::-webkit-scrollbar-thumb,
+.module-body:hover::-webkit-scrollbar-thumb,
+.module-body:focus-within::-webkit-scrollbar-thumb,
+.export-panel:hover::-webkit-scrollbar-thumb,
+.export-panel:focus-within::-webkit-scrollbar-thumb {
+  background: rgba(30, 88, 138, 0.40);
 }
 
 .panel-module {
+  flex-shrink: 0;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.44);
   border: 1px solid rgba(255, 255, 255, 0.65);
@@ -390,6 +421,10 @@ button:focus-visible {
 
 .module-body {
   padding: 2px 10px 10px;
+  max-height: min(320px, 46vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -541,6 +576,91 @@ button:focus-visible {
   width: 100%;
 }
 
+.wind-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.leaf-preset,
+.wind-preset {
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 7px;
+  border: 1px solid rgba(36, 96, 150, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1d466b;
+  font-size: 8.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.leaf-preset:hover,
+.wind-preset:hover {
+  background: #fff;
+}
+
+.leaf-preset.is-active,
+.wind-preset.is-active {
+  background: #1c78c8;
+  border-color: #1260a6;
+  color: #fff;
+}
+
+.moon-path {
+  fill: #4f78bd;
+  stroke: #294c8a;
+  stroke-width: 1.4;
+}
+
+.moon-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #1e4268;
+}
+
+.moon-readout {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.phase-badge-night {
+  background: rgba(34, 65, 130, 0.14);
+  color: #1f4182;
+  white-space: nowrap;
+}
+
+.time-scale-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.ts-btn {
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(36, 96, 150, 0.2);
+  background: rgba(255, 255, 255, 0.68);
+  color: #1d466b;
+  font-size: 8.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ts-btn.is-active {
+  background: #234785;
+  border-color: #163060;
+  color: #fff;
+}
+
 .phase-badge-cool {
   background: rgba(30, 114, 184, 0.14);
   color: #16558b;
@@ -558,6 +678,10 @@ button:focus-visible {
 
 .export-panel {
   padding: 2px 10px 10px;
+  max-height: min(260px, 38vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -635,9 +759,28 @@ button:focus-visible {
 
 .sun-panel {
   padding: 2px 10px 10px;
+  max-height: min(390px, 56vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sun-panel:hover,
+.sun-panel:focus-within,
+.module-body:hover,
+.module-body:focus-within,
+.export-panel:hover,
+.export-panel:focus-within {
+  scrollbar-color: rgba(30, 88, 138, 0.38) transparent;
+}
+
+.sun-panel > *,
+.module-body > *,
+.export-panel > * {
+  flex-shrink: 0;
 }
 
 .sun-panel[hidden] {
@@ -737,6 +880,100 @@ button:focus-visible {
   border-color: #c84209;
   color: #fff;
   box-shadow: 0 3px 10px rgba(226, 86, 16, 0.35);
+}
+
+.season-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.weather-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.season-btn,
+.weather-btn {
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 7px;
+  border: 1px solid rgba(36, 96, 150, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1d466b;
+  font-size: 8.2px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.season-btn:hover,
+.weather-btn:hover {
+  background: #fff;
+}
+
+.season-btn.is-active {
+  background: #2f854d;
+  border-color: #21663a;
+  color: #fff;
+}
+
+.weather-btn.is-active {
+  background: #1c78c8;
+  border-color: #1260a6;
+  color: #fff;
+}
+
+.weather-btn-wide {
+  grid-column: 1 / -1;
+}
+
+.sun-presets.sun-presets-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.time-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.time-preset {
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 7px;
+  border: 1px solid rgba(36, 96, 150, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1d466b;
+  font-size: 8.3px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.time-preset:hover {
+  background: #fff;
+}
+
+.time-preset.is-active {
+  background: #ee6a18;
+  border-color: #d9540d;
+  color: #fff;
+}
+
+.time-preset-wide {
+  grid-column: 1 / -1;
+}
+
+.sun-presets.sun-presets-6 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
 }
 
 .sun-presets {

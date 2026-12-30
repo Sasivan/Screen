@@ -10,6 +10,31 @@ export function createGroundPebbles({ count = 48 } = {}) {
     roughness: 0.9,
     flatShading: true,
   });
+  mat.userData.uSnowCover = { value: 0.0 };
+  mat.userData.uMossMix = { value: 0.0 };
+  mat.userData.uRainWetness = { value: 0.0 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnowCover = mat.userData.uSnowCover;
+    shader.uniforms.uMossMix = mat.userData.uMossMix;
+    shader.uniforms.uRainWetness = mat.userData.uRainWetness;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPebWorldN;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvPebWorldN = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSnowCover;\nuniform float uMossMix;\nuniform float uRainWetness;\nvarying vec3 vPebWorldN;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float topUp = smoothstep(0.28, 0.72, vPebWorldN.y);
+        if (uMossMix > 0.005) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.46, 0.16), topUp * uMossMix * 0.40);
+        if (uRainWetness > 0.005) diffuseColor.rgb *= (1.0 - uRainWetness * 0.34);
+        if (uSnowCover > 0.005) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 1.0), topUp * uSnowCover * 0.92);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'ground-pebbles-env-v1';
 
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.name = '07_SmallGroundPebbles';

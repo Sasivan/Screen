@@ -11,6 +11,7 @@ import {
   createMapleLeafGeometry,
   createCrossedSprigGeometry,
 } from './05_mapleLeafCards.js';
+import { GLSL_BRANCH_WIND_FN } from '../foundation/windController.js';
 
 function hash3(ix, iy, iz) {
   let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 2147483647);
@@ -92,7 +93,7 @@ function sampleAutumnRamp(t, outColor) {
  * - Per-instance unique phase & flutter intensity driven by distance from trunk center
  * - Delicate tip ripple & subtle normal tilt shimmer as individual leaves rustle!
  */
-function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095) {
+function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095, groupPhase = 0.0, groupAmp = 1.0) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     transparent: false,
@@ -102,16 +103,34 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
       uAlphaTest: { value: alphaTest },
       uTime: { value: 0 },
       uFlutterAmp: { value: flutterAmp },
+      uGroupPhase: { value: groupPhase },
+      uGroupAmp: { value: groupAmp },
+      uWindTime: { value: 0 },
+      uWindDir: { value: new THREE.Vector2(0.95, 0.31) },
+      uWindStrength: { value: 0.58 },
+      uWindTurbulence: { value: 0.38 },
+      uWindLowQuality: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(-0.69, 0.56, 0.46).normalize() },
       uRimDir: { value: new THREE.Vector3(0.55, 0.32, -0.76).normalize() },
       uSunColor: { value: new THREE.Color('#FFECBC') },
       uSunElev: { value: 0.35 },
+      uNightFactor: { value: 0.0 },
+      uMoonLux: { value: 0.85 },
+      uSeasonSpring: { value: 0.0 },
+      uSeasonSummer: { value: 0.0 },
+      uSeasonWinter: { value: 0.0 },
+      uSnowCover: { value: 0.0 },
+      uRainWetness: { value: 0.0 },
     },
     vertexShader: `
       attribute vec3 aLobeCenter;
       attribute float aLobeRadial;
+      attribute float aInstSeed;
       uniform float uTime;
       uniform float uFlutterAmp;
+      uniform float uGroupPhase;
+      uniform float uGroupAmp;
+      ${GLSL_BRANCH_WIND_FN}
       varying vec2 vUv;
       varying vec3 vColor;
       varying vec3 vWorldNormal;
@@ -120,8 +139,10 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
       varying vec3 vLobeNormal;
       varying float vLobeRadial;
       varying vec3 vWorldPos;
+      varying float vInstSeed;
       void main() {
         vUv = uv;
+        vInstSeed = aInstSeed;
         #ifdef USE_INSTANCING_COLOR
           vColor = instanceColor;
         #else
@@ -133,28 +154,36 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
         vLobeNormal = normalize(instPos - aLobeCenter + vec3(0.0, 0.001, 0.0));
         vLobeRadial = aLobeRadial;
         float distFromCore = clamp((length(instPos - vec3(0.0, 3.2, 0.0)) - 1.2) / 3.4, 0.15, 1.0);
-        float phase = instPos.x * 1.15 + instPos.z * 0.88 + instPos.y * 0.72;
+        float phase = instPos.x * 1.15 + instPos.z * 0.88 + instPos.y * 0.72 + uGroupPhase;
 
-        float gustWave = sin(uTime * 1.25 - instPos.x * 0.48 + instPos.z * 0.25) * 0.5 + 0.5;
-        float swayX = (sin(uTime * 1.55 + phase * 0.32) * 0.065 + gustWave * 0.075) * distFromCore;
-        float swayY = cos(uTime * 1.20 + phase * 0.45) * 0.032 * distFromCore;
-        float swayZ = sin(uTime * 1.10 + phase * 0.28) * 0.042 * distFromCore;
+        // Organic branch-coupled sway + directional gusts + per-group turbulence
+        vec3 branchOff = computeBranchWindOffset(instPos);
+        float gustWave = sin(uWindTime * 1.22 - dot(instPos.xz, uWindDir) * 0.48 + uGroupPhase * 0.4) * 0.5 + 0.5;
+        float turb = (uWindLowQuality > 0.5)
+          ? 0.0
+          : _windNoise(vec2(uWindTime * 2.25 + phase * 0.65, instPos.y * 1.15 - uWindTime * 0.8)) * uWindTurbulence;
+        float wScale = uWindStrength * uGroupAmp * distFromCore;
+
+        float clumpPush = (gustWave * 0.08 + sin(uWindTime * 1.55 + phase * 0.34) * 0.06 + turb * 0.04) * wScale;
+        float swayX = uWindDir.x * clumpPush;
+        float swayZ = uWindDir.y * clumpPush + cos(uWindTime * 1.12 + phase * 0.28) * 0.03 * wScale;
+        float swayY = cos(uWindTime * 1.22 + phase * 0.45) * 0.03 * wScale;
 
         float tipMask = smoothstep(0.0, 1.0, uv.y);
-        float flutter = sin(uTime * 4.4 + phase * 3.1) * uFlutterAmp * (0.45 + 0.55 * gustWave) * distFromCore;
+        float flutter = sin(uWindTime * 4.4 + phase * 3.1) * uFlutterAmp * (0.45 + 0.55 * gustWave + 0.35 * abs(turb)) * wScale;
         vec3 localPos = position;
         localPos.x += flutter * tipMask * 0.72;
-        localPos.z += cos(uTime * 3.9 + phase * 2.7) * uFlutterAmp * (0.45 + 0.55 * tipMask) * distFromCore;
-        localPos.y += sin(uTime * 3.1 + phase * 2.2) * uFlutterAmp * 0.32 * distFromCore;
+        localPos.z += cos(uWindTime * 3.9 + phase * 2.7) * uFlutterAmp * (0.45 + 0.55 * tipMask) * wScale;
+        localPos.y += sin(uWindTime * 3.1 + phase * 2.2) * uFlutterAmp * 0.32 * wScale;
 
         mat4 modelInst = modelMatrix * instanceMatrix;
         vec4 worldPos = modelInst * vec4(localPos, 1.0);
-        worldPos.xyz += vec3(swayX, swayY, swayZ);
+        worldPos.xyz += branchOff + vec3(swayX, swayY, swayZ);
         vWorldPos = worldPos.xyz;
 
         vec3 baseN = normalize(mat3(modelInst) * normal);
-        vWorldNormal = normalize(baseN + vec3(flutter * 1.8, sin(uTime * 2.8 + phase) * 0.10, swayZ * 1.4));
-        vShimmer = clamp(gustWave * tipMask * distFromCore, 0.0, 1.0);
+        vWorldNormal = normalize(baseN + vec3(flutter * 1.8, sin(uWindTime * 2.8 + phase) * 0.10 * uWindStrength, swayZ * 1.4));
+        vShimmer = clamp(gustWave * tipMask * wScale, 0.0, 1.0);
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -166,6 +195,13 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
       uniform vec3 uRimDir;
       uniform vec3 uSunColor;
       uniform float uSunElev;
+      uniform float uNightFactor;
+      uniform float uMoonLux;
+      uniform float uSeasonSpring;
+      uniform float uSeasonSummer;
+      uniform float uSeasonWinter;
+      uniform float uSnowCover;
+      uniform float uRainWetness;
       varying vec2 vUv;
       varying vec3 vColor;
       varying vec3 vWorldNormal;
@@ -174,9 +210,14 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
       varying vec3 vLobeNormal;
       varying float vLobeRadial;
       varying vec3 vWorldPos;
+      varying float vInstSeed;
       void main() {
+        // Authentic deciduous Japanese maple winter shedding:
+        // Progressively sheds to 100% clean bare branches in full Winter (ZERO ghost leaf confetti!)
+        if (uSeasonWinter > 0.03 && vInstSeed < clamp(uSeasonWinter * 1.18, 0.0, 1.0)) discard;
         vec4 tex = texture2D(uMap, vUv);
-        if (tex.a < uAlphaTest) discard;
+        float effAlphaTest = uAlphaTest + uSeasonWinter * 0.14;
+        if (tex.a < effAlphaTest) discard;
         vec3 n = normalize(vWorldNormal);
         vec3 ln = normalize(vLobeNormal);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -235,6 +276,48 @@ function createWindyPainterlyMaterial(map, alphaTest = 0.40, flutterAmp = 0.095)
 
         float luma = dot(col, vec3(0.299, 0.587, 0.114));
         col = mix(vec3(luma), col, 1.04);
+
+        // Reversible Four-Season Palette Shift (Autumn is 0,0,0 -> 100% original!)
+        if (uSeasonSpring > 0.005) {
+          // Vibrant young spring lime-emerald leaves with sunlit chartreuse tips & crisp cherry-pink buds
+          vec3 spDeep = vec3(0.08, 0.30, 0.05);
+          vec3 spMid = vec3(0.24, 0.66, 0.10);
+          vec3 spBright = vec3(0.56, 0.92, 0.18);
+          float spLit = clamp(combinedSun * 0.90 + 0.10, 0.0, 1.0);
+          vec3 spCol = mix(spDeep, spMid, smoothstep(0.08, 0.58, spLit));
+          spCol = mix(spCol, spBright, smoothstep(0.50, 0.95, spLit) * smoothstep(0.45, 0.98, vLobeRadial));
+          float blossomTip = smoothstep(0.76, 0.98, vLobeRadial) * smoothstep(0.42, 0.90, crownSun) * smoothstep(0.55, 0.90, fract(vInstSeed * 7.3));
+          spCol = mix(spCol, vec3(1.0, 0.62, 0.78), blossomTip * 0.72);
+          col = mix(col, tex.rgb * spCol * (0.62 + 0.52 * deepAO) * (1.14 + 0.18 * uSunElev), uSeasonSpring);
+        }
+        if (uSeasonSummer > 0.005) {
+          vec3 suDeep = vec3(0.04, 0.18, 0.04);
+          vec3 suBright = vec3(0.24, 0.62, 0.12);
+          vec3 suCol = mix(suDeep, suBright, clamp(combinedSun * 0.86 + 0.14, 0.0, 1.0));
+          col = mix(col, tex.rgb * suCol * deepAO * (1.08 + 0.2 * uSunElev), uSeasonSummer);
+        }
+        if (uSeasonWinter > 0.005) {
+          // Sparse delicate frosted crystal tufts clinging to outer twigs
+          vec3 wiCol = mix(vec3(0.72, 0.82, 0.94), vec3(0.96, 0.98, 1.0), clamp(localSun * 0.6 + 0.4, 0.0, 1.0));
+          col = mix(col, tex.rgb * wiCol, uSeasonWinter * 0.96);
+        }
+        if (uSnowCover > 0.005) {
+          float topCap = smoothstep(0.18, 0.78, dot(n, vec3(0.0, 1.0, 0.0))) * smoothstep(0.38, 0.92, vLobeRadial);
+          col = mix(col, vec3(0.92, 0.96, 1.0), topCap * uSnowCover * 0.88);
+        }
+        if (uRainWetness > 0.005) {
+          float wetSpec = pow(max(0.0, dot(reflect(-sunDir, n), viewDir)), 18.0) * 0.28;
+          col = col * (1.0 - uRainWetness * 0.20) + vec3(0.75, 0.86, 1.0) * wetSpec * uRainWetness;
+        }
+
+        // Cohesive Night Moonlight grading (deep midnight crimson + subtle crisp silver outer rim!)
+        if (uNightFactor > 0.005) {
+          vec3 moonBase = mix(vec3(0.010, 0.006, 0.018), col * vec3(0.24, 0.10, 0.18), 0.78);
+          float moonEdge = pow(smoothstep(0.45, 1.0, combinedSun), 2.2) * pow(smoothstep(0.55, 1.0, vLobeRadial), 2.6);
+          vec3 silverRim = vec3(0.055, 0.095, 0.19) * moonEdge * (0.12 + 0.95 * uMoonLux);
+          vec3 nightCol = moonBase * (0.26 + 0.78 * uMoonLux) + silverRim;
+          col = mix(col, nightCol, uNightFactor);
+        }
 
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
         #include <colorspace_fragment>
@@ -359,11 +442,12 @@ export function createSwirlingMapleCanopy({
 
   sprigTextures.forEach((tex, vIdx) => {
     const count = vIdx === sprigTextures.length - 1 ? sprigCount - perVariant * (sprigTextures.length - 1) : perVariant;
-    const mat = createWindyPainterlyMaterial(tex, 0.38, 0.082);
+    const mat = createWindyPainterlyMaterial(tex, 0.38, 0.082, vIdx * 1.42, 0.88 + vIdx * 0.12);
     windMaterials.push(mat);
     const geo = sprigGeo.clone();
     const lobeCenters = new Float32Array(count * 3);
     const lobeRadials = new Float32Array(count);
+    const instSeeds = new Float32Array(count);
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.name = `SwirlingMapleSprigs_v${vIdx + 1}`;
     mesh.castShadow = false;
@@ -393,6 +477,7 @@ export function createSwirlingMapleCanopy({
       lobeCenters[i * 3 + 1] = cy;
       lobeCenters[i * 3 + 2] = cz;
       lobeRadials[i] = Math.min(1, rr);
+      instSeeds[i] = rand();
 
       outward.set(dx / rx, dy / ry, dz / rz).normalize();
       tmpVec.set(px - crownCenter.x, (py - crownCenter.y) * 0.9, pz - crownCenter.z).normalize();
@@ -412,6 +497,7 @@ export function createSwirlingMapleCanopy({
 
     geo.setAttribute('aLobeCenter', new THREE.InstancedBufferAttribute(lobeCenters, 3));
     geo.setAttribute('aLobeRadial', new THREE.InstancedBufferAttribute(lobeRadials, 1));
+    geo.setAttribute('aInstSeed', new THREE.InstancedBufferAttribute(instSeeds, 1));
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     group.add(mesh);
@@ -420,7 +506,8 @@ export function createSwirlingMapleCanopy({
   const leafGeo = createMapleLeafGeometry(0.30);
   const edgeCenters = new Float32Array(edgeLeafCount * 3);
   const edgeRadials = new Float32Array(edgeLeafCount);
-  const leafMat = createWindyPainterlyMaterial(getMapleLeafTexture(), 0.38, 0.13);
+  const edgeSeeds = new Float32Array(edgeLeafCount);
+  const leafMat = createWindyPainterlyMaterial(getMapleLeafTexture(), 0.38, 0.13, 4.25, 1.18);
   windMaterials.push(leafMat);
   const edgeLeaves = new THREE.InstancedMesh(leafGeo, leafMat, edgeLeafCount);
   edgeLeaves.name = 'SwirlingMapleEdgeLeaves';
@@ -450,6 +537,7 @@ export function createSwirlingMapleCanopy({
     edgeCenters[i * 3 + 1] = cy;
     edgeCenters[i * 3 + 2] = cz;
     edgeRadials[i] = Math.min(1, rr);
+    edgeSeeds[i] = rand();
 
     outward.set(dx / rx, dy / ry, dz / rz).normalize();
     dummy.position.set(px, py, pz);
@@ -466,6 +554,7 @@ export function createSwirlingMapleCanopy({
 
   leafGeo.setAttribute('aLobeCenter', new THREE.InstancedBufferAttribute(edgeCenters, 3));
   leafGeo.setAttribute('aLobeRadial', new THREE.InstancedBufferAttribute(edgeRadials, 1));
+  leafGeo.setAttribute('aInstSeed', new THREE.InstancedBufferAttribute(edgeSeeds, 1));
   edgeLeaves.instanceMatrix.needsUpdate = true;
   if (edgeLeaves.instanceColor) edgeLeaves.instanceColor.needsUpdate = true;
   group.add(edgeLeaves);
@@ -476,13 +565,35 @@ export function createSwirlingMapleCanopy({
     }
   };
 
-  group.userData.setSun = (sunDir, sunColor, elevNorm = 0.5) => {
+  group.userData.setWind = (shared) => {
+    for (const mat of windMaterials) {
+      mat.uniforms.uWindTime.value = shared.uWindTime.value;
+      mat.uniforms.uWindDir.value.copy(shared.uWindDir.value);
+      mat.uniforms.uWindStrength.value = shared.uWindStrength.value;
+      mat.uniforms.uWindTurbulence.value = shared.uWindTurbulence.value;
+      mat.uniforms.uWindLowQuality.value = shared.uWindLowQuality.value;
+    }
+  };
+
+  group.userData.setSeason = (seasonState, snowAmount = 0, rainWetness = 0) => {
+    for (const mat of windMaterials) {
+      mat.uniforms.uSeasonSpring.value = seasonState.spring;
+      mat.uniforms.uSeasonSummer.value = seasonState.summer;
+      mat.uniforms.uSeasonWinter.value = seasonState.winter;
+      mat.uniforms.uSnowCover.value = snowAmount;
+      mat.uniforms.uRainWetness.value = rainWetness;
+    }
+  };
+
+  group.userData.setSun = (sunDir, sunColor, elevNorm = 0.5, nightFactor = 0, moonLux = 0.85) => {
     const rimDir = new THREE.Vector3(-sunDir.x, Math.max(0.2, sunDir.y * 0.55), -sunDir.z).normalize();
     for (const mat of windMaterials) {
       mat.uniforms.uSunDir.value.copy(sunDir).normalize();
       mat.uniforms.uRimDir.value.copy(rimDir);
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
       mat.uniforms.uSunElev.value = elevNorm;
+      mat.uniforms.uNightFactor.value = nightFactor;
+      mat.uniforms.uMoonLux.value = moonLux;
     }
   };
 

@@ -54,21 +54,22 @@
         </button>
 
         <div id="dock-body" class="dock-body" hidden>
-          <!-- Collapsible Sun module -->
-          <section class="panel-module" id="sun-module" aria-label="Sun lighting and orbit controls">
+          <!-- Collapsible Celestial module (Real Sun & Moon relative physics + drag-and-drop orbit) -->
+          <section class="panel-module" id="celestial-module" aria-label="Celestial Sun and Moon physics controls">
             <button
               type="button"
-              id="sun-toggle"
+              id="celestial-toggle"
               class="module-header"
               aria-expanded="true"
-              aria-controls="sun-panel"
+              aria-controls="celestial-panel"
             >
               <span class="module-title">
                 <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4.2" />
-                  <path d="M12 2.5v2.6M12 18.9v2.6M4.9 4.9l1.9 1.9M17.2 17.2l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.9 19.1l1.9-1.9M17.2 6.8l1.9-1.9" />
+                  <circle cx="9.5" cy="11" r="4" />
+                  <path d="M9.5 4.2v1.6M9.5 16.2v1.6M4.7 6.2l1.2 1.2M3.2 11h1.6" />
+                  <path class="moon-path" d="M16.8 6.5a5.2 5.2 0 1 0 3.7 8.8 4.2 4.2 0 0 1-3.7-8.8Z" />
                 </svg>
-                <strong>Sun</strong>
+                <strong>Celestial</strong>
               </span>
               <span class="module-meta">
                 <em id="sun-phase" class="phase-badge">Morning</em>
@@ -78,30 +79,42 @@
               </span>
             </button>
 
-            <div id="sun-panel" class="sun-panel">
+            <div id="celestial-panel" class="sun-panel">
               <div class="orbit-stage">
                 <canvas
                   id="sun-orbit-canvas"
                   width="440"
                   height="288"
                   role="application"
-                  aria-label="Interactive sun orbit plane. Drag to move sun azimuth and elevation."
+                  aria-label="Interactive Sun and Moon orbital plane. Drag the Sun or Moon directly."
                 ></canvas>
                 <div class="orbit-hud">
-                  <span id="sun-readout" class="sun-readout">−56° · 34°</span>
-                  <span class="orbit-hint">Drag sun</span>
+                  <span id="sun-readout" class="sun-readout">☀ −56° · 34°</span>
+                  <span class="orbit-hint">Drag Sun / Moon</span>
                 </div>
               </div>
 
-              <div class="motion-row" role="group" aria-label="Live sun motion">
-                <button type="button" id="sun-rotation" class="motion-btn" aria-pressed="false" title="Spin sun around horizon plane">
+              <div class="moon-status-bar">
+                <span id="moon-readout" class="moon-readout">☾ 106° · 2°</span>
+                <em id="moon-phase-badge" class="phase-badge phase-badge-night">Waxing Gibbous · 98%</em>
+              </div>
+
+              <div class="time-scale-row" role="group" aria-label="Real astronomical time scale">
+                <button type="button" class="ts-btn" data-scale="real" title="1× true real-time (24h day, 29.53d month)">Real</button>
+                <button type="button" class="ts-btn" data-scale="minute" title="1 minute per second">1m/s</button>
+                <button type="button" class="ts-btn is-active" data-scale="hour" title="1 hour per second">1h/s</button>
+                <button type="button" class="ts-btn" data-scale="day" title="1 day per second">1d/s</button>
+              </div>
+
+              <div class="motion-row" role="group" aria-label="Live celestial motion">
+                <button type="button" id="sun-rotation" class="motion-btn" aria-pressed="false" title="Earth 24h solar rotation & lunar lag">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                     <path d="M21 3v6h-6" />
                   </svg>
                   <span>Rotation</span>
                 </button>
-                <button type="button" id="sun-revolution" class="motion-btn" aria-pressed="false" title="Oscillate sun elevation & seasonal arc">
+                <button type="button" id="sun-revolution" class="motion-btn" aria-pressed="false" title="Earth 365.24d year & 27.32d lunar orbit">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <ellipse cx="12" cy="12" rx="9" ry="4.6" transform="rotate(-24 12 12)" />
                     <circle cx="12" cy="12" r="2.2" />
@@ -111,37 +124,105 @@
                 </button>
               </div>
 
+              <div class="motion-row">
+                <button type="button" id="moon-link" class="sun-chip" aria-pressed="true" title="Lock Moon to real synodic orbit relative to Sun">Link Moon</button>
+                <button type="button" id="reset-view" class="sun-chip">Reset View</button>
+              </div>
+
               <label class="sun-slider">
-                <span>Orbit Speed <em id="speed-val">1.0×</em></span>
+                <span>Speed Mult <em id="speed-val">1.0×</em></span>
                 <input id="sun-speed" type="range" min="0.2" max="3" step="0.1" value="1" />
               </label>
 
-              <div class="sun-presets" role="group" aria-label="Sun direction presets">
-                <button type="button" class="sun-preset is-active" data-az="-56" data-el="34">Ref</button>
-                <button type="button" class="sun-preset" data-az="0" data-el="76">Noon</button>
-                <button type="button" class="sun-preset" data-az="56" data-el="34">Right</button>
-                <button type="button" class="sun-preset" data-az="-78" data-el="17">Sunset</button>
-                <button type="button" class="sun-preset" data-az="158" data-el="28">Backlit</button>
+              <div class="sun-presets sun-presets-3" role="group" aria-label="Celestial body presets">
+                <button type="button" class="sun-preset is-active" data-mode="ref" data-az="-56" data-el="34">Ref Sun</button>
+                <button type="button" class="sun-preset" data-mode="fullmoon" data-az="158" data-el="-26">Full Moon</button>
+                <button type="button" class="sun-preset" data-mode="newmoon" data-az="0" data-el="-28">New Moon</button>
               </div>
 
               <div class="slider-stack">
                 <label class="sun-slider">
-                  <span>Azimuth <em id="az-val">−56°</em></span>
+                  <span>Sun Azimuth <em id="az-val">−56°</em></span>
                   <input id="sun-azimuth" type="range" min="-180" max="180" step="1" value="-56" />
                 </label>
 
                 <label class="sun-slider">
-                  <span>Elevation <em id="el-val">34°</em></span>
-                  <input id="sun-elevation" type="range" min="8" max="88" step="1" value="34" />
+                  <span>Sun Elevation <em id="el-val">34°</em></span>
+                  <input id="sun-elevation" type="range" min="-36" max="88" step="1" value="34" />
                 </label>
+              </div>
+            </div>
+          </section>
 
+          <!-- Collapsible Time & Lighting module (Phase 2C: DayNightController) -->
+          <section class="panel-module" id="time-module" aria-label="Dynamic day and night lighting controls">
+            <button
+              type="button"
+              id="time-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="time-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" />
+                  <path d="M12 7.5v5l3.2 2" />
+                </svg>
+                <strong>Time &amp; Lighting</strong>
+              </span>
+              <span class="module-meta">
+                <em id="time-badge" class="phase-badge">09:15</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="time-panel" class="module-body" hidden>
+              <label class="sun-slider">
+                <span>Time of Day <em id="time-val">09:15 · Morning</em></span>
+                <input id="time-slider" type="range" min="0" max="24" step="0.05" value="9.25" />
+              </label>
+
+              <div class="time-presets-grid" role="group" aria-label="Time of day presets">
+                <button type="button" class="time-preset" data-time-preset="sunrise">Sunrise</button>
+                <button type="button" class="time-preset is-active" data-time-preset="morning">Morning</button>
+                <button type="button" class="time-preset" data-time-preset="noon">Noon</button>
+                <button type="button" class="time-preset" data-time-preset="afternoon">Afternoon</button>
+                <button type="button" class="time-preset" data-time-preset="sunset">Sunset</button>
+                <button type="button" class="time-preset" data-time-preset="dusk">Dusk</button>
+                <button type="button" class="time-preset time-preset-wide" data-time-preset="night">Night</button>
+              </div>
+
+              <div class="motion-row">
+                <button type="button" id="time-auto" class="motion-btn" aria-pressed="false" title="Automatically cycle 24h day to night">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                  <span>Auto Cycle</span>
+                </button>
+                <button type="button" id="sun-shadows" class="sun-chip" aria-pressed="true">Shadows</button>
+              </div>
+
+              <div class="motion-row">
+                <button type="button" id="time-rays" class="sun-chip" aria-pressed="true" title="Optional sunrise and sunset atmospheric light rays">Light Rays</button>
+                <button type="button" id="time-fog" class="sun-chip" aria-pressed="true" title="Atmospheric distance fog synchronized with time">Atmo Fog</button>
+              </div>
+
+              <label class="sun-slider">
+                <span>Cycle Speed <em id="time-speed-val">0.65 h/s</em></span>
+                <input id="time-speed" type="range" min="0.05" max="4" step="0.05" value="0.65" />
+              </label>
+
+              <div class="slider-stack">
                 <label class="sun-slider">
-                  <span>Intensity <em id="intensity-val">1.00×</em></span>
+                  <span>Sun Intensity <em id="intensity-val">1.00×</em></span>
                   <input id="sun-intensity" type="range" min="0.4" max="2.2" step="0.05" value="1" />
                 </label>
 
                 <label class="sun-slider">
-                  <span>Warmth <em id="warmth-val">0</em></span>
+                  <span>Sun Warmth <em id="warmth-val">0</em></span>
                   <input id="sun-warmth" type="range" min="-100" max="100" step="5" value="0" />
                 </label>
 
@@ -151,11 +232,8 @@
                 </label>
               </div>
 
-              <div class="sun-actions-3">
-                <button type="button" id="sun-shadows" class="sun-chip" aria-pressed="true">Shadows</button>
-                <button type="button" id="sun-reset" class="sun-chip">Reset Sun</button>
-                <button type="button" id="reset-view" class="sun-chip">Reset View</button>
-              </div>
+              <button type="button" id="sun-reset" class="sun-chip full-chip">Reset Lighting</button>
+              <p id="time-status" class="export-status">Fog #bce6ff · Rays 0%</p>
             </div>
           </section>
 
@@ -292,6 +370,223 @@
               </div>
 
               <p id="quality-note" class="export-status">1.75× DPR · 1536px PCF</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Wind module (Phase 2A: organic foliage, branch & grass wind simulation) -->
+          <section class="panel-module" id="wind-module" aria-label="Wind and branch movement controls">
+            <button
+              type="button"
+              id="wind-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="wind-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 8h11a2.5 2.5 0 1 0-2.5-2.5" />
+                  <path d="M3 12h15a2.5 2.5 0 1 1-2.5 2.5" />
+                  <path d="M3 16h8a2 2 0 1 1-2 2" />
+                </svg>
+                <strong>Wind</strong>
+              </span>
+              <span class="module-meta">
+                <em id="wind-badge" class="phase-badge phase-badge-cool">Breeze</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="wind-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="wind-enabled" class="motion-btn" aria-pressed="true">Wind On</button>
+                <button type="button" id="wind-rotate" class="motion-btn" aria-pressed="false">Rotate Dir</button>
+              </div>
+
+              <div class="wind-presets" role="group" aria-label="Wind presets">
+                <button type="button" class="wind-preset" data-wind="calm">Calm</button>
+                <button type="button" class="wind-preset is-active" data-wind="breeze">Breeze</button>
+                <button type="button" class="wind-preset" data-wind="moderate">Moderate</button>
+                <button type="button" class="wind-preset" data-wind="strong">Strong</button>
+              </div>
+
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Intensity <em id="w-intensity-val">0.58</em></span>
+                  <input id="w-intensity" type="range" min="0" max="2" step="0.02" value="0.58" />
+                </label>
+                <label class="sun-slider">
+                  <span>Direction <em id="w-dir-val">18°</em></span>
+                  <input id="w-dir" type="range" min="-180" max="180" step="1" value="18" />
+                </label>
+                <label class="sun-slider">
+                  <span>Speed <em id="w-speed-val">1.00×</em></span>
+                  <input id="w-speed" type="range" min="0.2" max="3" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Turbulence <em id="w-turb-val">0.38</em></span>
+                  <input id="w-turb" type="range" min="0" max="1.5" step="0.02" value="0.38" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Collapsible Leaves module (Phase 2B: pooled falling maple leaves) -->
+          <section class="panel-module" id="leaves-module" aria-label="Falling autumn leaves controls">
+            <button
+              type="button"
+              id="leaves-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="leaves-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2l2.2 5.4 4.8-1.4-2.1 4.6 4.1 2.4-4.7 1.3.7 3.8-4-2.1V22h-2v-6l-4 2.1.7-3.8L3 13l4.1-2.4L5 6l4.8 1.4z" />
+                </svg>
+                <strong>Leaves</strong>
+              </span>
+              <span class="module-meta">
+                <em id="leaves-badge" class="phase-badge phase-badge-cool">Breeze</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="leaves-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="leaves-enabled" class="motion-btn" aria-pressed="true">Leaves On</button>
+                <button type="button" id="leaves-reset" class="sun-chip">Reset</button>
+              </div>
+
+              <div class="wind-presets" role="group" aria-label="Falling leaf presets">
+                <button type="button" class="leaf-preset" data-leaf="gentle">Gentle</button>
+                <button type="button" class="leaf-preset is-active" data-leaf="breeze">Breeze</button>
+                <button type="button" class="leaf-preset" data-leaf="heavy">Heavy</button>
+                <button type="button" class="leaf-preset" data-leaf="windstorm">Storm</button>
+              </div>
+
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Density <em id="l-density-val">150</em></span>
+                  <input id="l-density" type="range" min="20" max="400" step="10" value="150" />
+                </label>
+                <label class="sun-slider">
+                  <span>Fall Speed <em id="l-speed-val">1.00×</em></span>
+                  <input id="l-speed" type="range" min="0.4" max="2.2" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Spawn Rate <em id="l-spawn-val">1.00×</em></span>
+                  <input id="l-spawn" type="range" min="0.3" max="2.5" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Leaf Size <em id="l-size-val">1.00×</em></span>
+                  <input id="l-size" type="range" min="0.5" max="1.8" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Wind Pull <em id="l-wind-val">1.00×</em></span>
+                  <input id="l-wind" type="range" min="0" max="2" step="0.05" value="1" />
+                </label>
+              </div>
+              <p id="leaves-stats" class="export-status">150 active · 400 pool max</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Seasons module (Phase 2D: separate toggle) -->
+          <section class="panel-module" id="season-module" aria-label="Four seasons controls">
+            <button
+              type="button"
+              id="season-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="season-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2l2.2 5.4 4.8-1.4-2.1 4.6 4.1 2.4-4.7 1.3.7 3.8-4-2.1V22h-2v-6l-4 2.1.7-3.8L3 13l4.1-2.4L5 6l4.8 1.4z" />
+                </svg>
+                <strong>Seasons</strong>
+              </span>
+              <span class="module-meta">
+                <em id="season-badge" class="phase-badge">Autumn</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="season-panel" class="module-body" hidden>
+              <div class="season-grid" role="group" aria-label="Season selector">
+                <button type="button" class="season-btn" data-season="spring">Spring</button>
+                <button type="button" class="season-btn" data-season="summer">Summer</button>
+                <button type="button" class="season-btn is-active" data-season="autumn">Autumn</button>
+                <button type="button" class="season-btn" data-season="winter">Winter</button>
+              </div>
+
+              <label class="sun-slider">
+                <span>Transition Speed <em id="wx-speed-val">1.20×</em></span>
+                <input id="wx-speed" type="range" min="0.3" max="3.0" step="0.1" value="1.2" />
+              </label>
+
+              <button type="button" id="season-reset" class="sun-chip full-chip">Reset Season</button>
+              <p id="season-status" class="export-status">Oct 16 · Autumn</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Weather module (Phase 2D: separate toggle) -->
+          <section class="panel-module" id="weather-module" aria-label="Dynamic weather controls">
+            <button
+              type="button"
+              id="weather-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="weather-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 18h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 7 9a4.5 4.5 0 0 0 0 9Z" />
+                </svg>
+                <strong>Weather</strong>
+              </span>
+              <span class="module-meta">
+                <em id="weather-badge" class="phase-badge phase-badge-cool">Clear</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="weather-panel" class="module-body" hidden>
+              <div class="weather-grid" role="group" aria-label="Weather selector">
+                <button type="button" class="weather-btn is-active" data-weather="clear">Clear</button>
+                <button type="button" class="weather-btn" data-weather="rain">Rain</button>
+                <button type="button" class="weather-btn" data-weather="heavy_rain">Heavy Rain</button>
+                <button type="button" class="weather-btn" data-weather="snow">Snow</button>
+                <button type="button" class="weather-btn" data-weather="heavy_snow">Heavy Snow</button>
+                <button type="button" class="weather-btn" data-weather="fog">Fog</button>
+                <button type="button" class="weather-btn weather-btn-wide" data-weather="windstorm">Windstorm</button>
+              </div>
+
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Intensity <em id="wx-intensity-val">1.00×</em></span>
+                  <input id="wx-intensity" type="range" min="0.1" max="1.5" step="0.05" value="1" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Particle Density <em id="wx-density-val">1.00×</em></span>
+                  <input id="wx-density" type="range" min="0.2" max="1.5" step="0.05" value="1" />
+                </label>
+              </div>
+
+              <div class="motion-row">
+                <button type="button" id="wx-auto" class="sun-chip" aria-pressed="false">Auto Weather</button>
+                <button type="button" id="env-reset" class="sun-chip">Reset Weather</button>
+              </div>
+
+              <p id="env-status" class="export-status">Clear · Snow 0%</p>
             </div>
           </section>
 

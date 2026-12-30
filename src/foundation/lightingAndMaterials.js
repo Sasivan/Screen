@@ -65,6 +65,10 @@ export function createLightingRig({ scene, renderer }) {
   frontFill.position.set(4, 5, 12);
   scene.add(frontFill);
 
+  // Reusable exponential atmospheric fog synchronized with time of day (zero per-frame allocations)
+  const fog = new THREE.FogExp2(0xbce6ff, 0.0024);
+  scene.fog = fog;
+
   const sunHighCol = new THREE.Color('#FFF6DF');
   const sunMidCol = new THREE.Color('#FFD288');
   const sunLowCol = new THREE.Color('#FF9242');
@@ -73,7 +77,15 @@ export function createLightingRig({ scene, renderer }) {
   const sunDirVec = new THREE.Vector3();
   const sunColorObj = new THREE.Color();
 
-  function applySun({ azimuth, elevation, intensity, warmth, exposure }) {
+  const moonCol = new THREE.Color('#A9C6F5');
+  const nightSkyHemi = new THREE.Color('#274372');
+  const daySkyHemi = new THREE.Color(0xaad9ff);
+  const nightGroundHemi = new THREE.Color('#190d0b');
+  const dayGroundHemi = new THREE.Color(0xa84319);
+  const activeDirVec = new THREE.Vector3();
+  const activeColorObj = new THREE.Color();
+
+  function applySun({ azimuth, elevation, intensity, warmth, exposure, physics, fogColor, fogDensity }) {
     const azRad = THREE.MathUtils.degToRad(azimuth);
     const elRad = THREE.MathUtils.degToRad(elevation);
     const cosEl = Math.cos(elRad);
@@ -93,18 +105,45 @@ export function createLightingRig({ scene, renderer }) {
     if (wNorm > 0) sunColorObj.lerp(warmTintCol, wNorm * 0.6);
     else if (wNorm < 0) sunColorObj.lerp(coolTintCol, -wNorm * 0.6);
 
-    sunLight.position.copy(sunDirVec).multiplyScalar(22);
-    sunLight.color.copy(sunColorObj);
-    sunLight.intensity = (1.95 + elevNorm * 0.85) * intensity;
+    const nightFactor = physics ? physics.nightFactor : 0;
+    const moonLux = physics ? physics.moonLuxFactor : 0;
+    const moonDir = physics ? physics.moonDir : sunDirVec;
+    const moonUp = physics ? THREE.MathUtils.smoothstep(physics.lunarElevation, -2, 8) : 0;
 
-    rimLight.position.set(-sunDirVec.x * 16, Math.max(4, sunDirVec.y * 10), -sunDirVec.z * 16);
-    rimLight.intensity = 0.72 + intensity * 0.28;
-    frontFill.intensity = 0.46 + intensity * 0.20;
-    hemiLight.intensity = (0.85 + elevNorm * 0.40) * THREE.MathUtils.lerp(0.85, 1.15, (intensity - 0.4) / 1.8);
-    scene.environmentIntensity = scene.environment ? THREE.MathUtils.clamp(0.22 + elevNorm * 0.14, 0.16, 0.42) : 0;
+    // Smooth dual-source lighting: Sun by day -> Phase-scaled Moonlight at night!
+    activeDirVec.copy(sunDirVec).lerp(moonDir, nightFactor).normalize();
+    activeColorObj.copy(sunColorObj).lerp(moonCol, nightFactor);
+
+    const dayInt = (1.95 + elevNorm * 0.85) * intensity;
+    const nightInt = (0.18 + moonLux * 1.15 * moonUp) * intensity;
+
+    sunLight.position.copy(activeDirVec).multiplyScalar(22);
+    sunLight.color.copy(activeColorObj);
+    sunLight.intensity = THREE.MathUtils.lerp(dayInt, nightInt, nightFactor);
+
+    rimLight.position.set(-activeDirVec.x * 16, Math.max(4, activeDirVec.y * 10), -activeDirVec.z * 16);
+    rimLight.intensity = THREE.MathUtils.lerp(0.72 + intensity * 0.28, 0.22 + moonLux * 0.25, nightFactor);
+    rimLight.color.setHex(0xffcf88).lerp(moonCol, nightFactor * 0.85);
+
+    frontFill.intensity = THREE.MathUtils.lerp(0.46 + intensity * 0.20, 0.14 + moonLux * 0.16, nightFactor);
+    hemiLight.color.copy(daySkyHemi).lerp(nightSkyHemi, nightFactor);
+    hemiLight.groundColor.copy(dayGroundHemi).lerp(nightGroundHemi, nightFactor);
+    hemiLight.intensity = THREE.MathUtils.lerp(
+      (0.85 + elevNorm * 0.40) * THREE.MathUtils.lerp(0.85, 1.15, (intensity - 0.4) / 1.8),
+      0.28 + moonLux * 0.28,
+      nightFactor,
+    );
+    scene.environmentIntensity = scene.environment
+      ? THREE.MathUtils.clamp((0.22 + elevNorm * 0.14) * (1 - nightFactor * 0.65), 0.08, 0.42)
+      : 0;
     renderer.toneMappingExposure = exposure;
 
-    return { sunDirVec, sunColorObj, elevNorm };
+    if (fogColor && Number.isFinite(fogDensity)) {
+      fog.color.copy(fogColor);
+      fog.density = fogDensity;
+    }
+
+    return { sunDirVec, sunColorObj, activeDirVec, activeColorObj, elevNorm, nightFactor };
   }
 
   return {
@@ -112,10 +151,12 @@ export function createLightingRig({ scene, renderer }) {
     hemiLight,
     rimLight,
     frontFill,
+    fog,
     applySun,
     setEnvironmentEnabled,
     dispose() {
       scene.environment = null;
+      scene.fog = null;
       envTex?.dispose();
       pmrem?.dispose();
       scene.remove(hemiLight, sunLight, rimLight, frontFill);

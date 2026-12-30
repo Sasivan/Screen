@@ -137,6 +137,40 @@ export function createHillTerrain({ size = 64, depth = 44, centerZ = 4, segments
     emissiveIntensity: 0.26,
   });
 
+  // Reversible seasonal meadow, rain wetness & snow accumulation blend (0 in Autumn = untouched EarthTexture!)
+  mat.userData.uMeadowMix = { value: 0.0 };
+  mat.userData.uMeadowCol = { value: new THREE.Color('#5A9238') };
+  mat.userData.uSnowCover = { value: 0.0 };
+  mat.userData.uRainWetness = { value: 0.0 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMeadowMix = mat.userData.uMeadowMix;
+    shader.uniforms.uMeadowCol = mat.userData.uMeadowCol;
+    shader.uniforms.uSnowCover = mat.userData.uSnowCover;
+    shader.uniforms.uRainWetness = mat.userData.uRainWetness;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uMeadowMix;\nuniform vec3 uMeadowCol;\nuniform float uSnowCover;\nuniform float uRainWetness;',
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float texLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        if (uMeadowMix > 0.005) {
+          vec3 greenGround = mix(uMeadowCol * 0.55, uMeadowCol * 1.18, clamp(texLuma * 2.1, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, greenGround, uMeadowMix);
+        }
+        if (uRainWetness > 0.005) {
+          diffuseColor.rgb *= (1.0 - uRainWetness * 0.30);
+        }
+        if (uSnowCover > 0.005) {
+          vec3 snowCol = mix(vec3(0.76, 0.84, 0.94), vec3(0.95, 0.98, 1.0), clamp(texLuma * 2.0, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, uSnowCover);
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'hill-terrain-seasons-v2';
+
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = '12_GroundHillTerrain';
   mesh.receiveShadow = true;

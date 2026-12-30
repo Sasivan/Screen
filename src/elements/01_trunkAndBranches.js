@@ -6,6 +6,7 @@
 //    (NO starfish lump where 5 limbs collide at one point — exact same branch count!)
 //  - Delicate crooked Y-twigs snapped precisely to parent arm centerline with zero gap
 import * as THREE from 'three';
+import { GLSL_BRANCH_WIND_FN } from '../foundation/windController.js';
 
 function hash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -732,6 +733,17 @@ function createPainterlyBarkMaterial(map, bumpMap) {
       uBump: { value: bumpMap },
       uSunDir: { value: new THREE.Vector3(-0.69, 0.56, 0.46).normalize() },
       uSunColor: { value: new THREE.Color('#FFE8B2') },
+      uNightFactor: { value: 0.0 },
+      uMoonLux: { value: 0.85 },
+      uSnowCover: { value: 0.0 },
+      uRainWetness: { value: 0.0 },
+      uWinterFrost: { value: 0.0 },
+      uCanopyBounceCol: { value: new THREE.Color(0.95, 0.30, 0.10) },
+      uWindTime: { value: 0 },
+      uWindDir: { value: new THREE.Vector2(0.95, 0.31) },
+      uWindStrength: { value: 0.58 },
+      uWindTurbulence: { value: 0.38 },
+      uWindLowQuality: { value: 0.0 },
     },
     vertexShader: `
       attribute float aForkAO;
@@ -741,11 +753,13 @@ function createPainterlyBarkMaterial(map, bumpMap) {
       varying vec3 vWorldPos;
       varying float vArc;
       varying float vForkAO;
+      ${GLSL_BRANCH_WIND_FN}
       void main() {
         vLocalPos = position;
         vArc = aArc;
         vForkAO = aForkAO;
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vec3 bentPos = position + computeBranchWindOffset(position);
+        vec4 worldPos = modelMatrix * vec4(bentPos, 1.0);
         vWorldPos = worldPos.xyz;
         vNormal = normalize(mat3(modelMatrix) * normal);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -756,6 +770,12 @@ function createPainterlyBarkMaterial(map, bumpMap) {
       uniform sampler2D uBump;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform float uNightFactor;
+      uniform float uMoonLux;
+      uniform float uSnowCover;
+      uniform float uRainWetness;
+      uniform float uWinterFrost;
+      uniform vec3 uCanopyBounceCol;
       varying vec3 vLocalPos;
       varying vec3 vNormal;
       varying vec3 vWorldPos;
@@ -792,7 +812,31 @@ function createPainterlyBarkMaterial(map, bumpMap) {
         vec3 lit = base * creviceAO * vForkAO * (0.56 + 0.62 * ndl);
         lit += uSunColor * ridgeSun * 0.16 * vForkAO;
         lit += vec3(0.32, 0.62, 0.82) * skyBounce * 0.28;
-        lit += vec3(0.95, 0.30, 0.10) * canopyBounce * 0.38;
+        lit += uCanopyBounceCol * canopyBounce * 0.38;
+
+        // Seasonal winter frost & real snow caps on upward-facing branches & trunk elbows
+        if (uWinterFrost > 0.005) {
+          vec3 frostTint = mix(lit, vec3(dot(lit, vec3(0.3, 0.59, 0.11))) * vec3(0.88, 0.94, 1.05), uWinterFrost * 0.55);
+          lit = frostTint;
+        }
+        if (uRainWetness > 0.005) {
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          float wetSpec = pow(max(0.0, dot(reflect(-s, n), viewDir)), 20.0) * 0.26;
+          lit = lit * (1.0 - uRainWetness * 0.28) + vec3(0.76, 0.86, 0.98) * wetSpec * uRainWetness;
+        }
+        if (uSnowCover > 0.005) {
+          // Crisp thicker snow pillows resting clearly on upward-facing branches & trunk elbows!
+          float snowMask = smoothstep(0.18, 0.58, n.y) * smoothstep(0.26, 0.82, h * 0.55 + 0.48) * smoothstep(0.38, 1.25, vWorldPos.y);
+          vec3 snowCol = mix(vec3(0.80, 0.88, 0.96), vec3(0.98, 0.995, 1.0), clamp(ndl * 0.7 + 0.3, 0.0, 1.0));
+          lit = mix(lit, snowCol, snowMask * uSnowCover * 0.96);
+        }
+
+        if (uNightFactor > 0.005) {
+          float moonRim = pow(clamp(dot(n, s), 0.0, 1.0), 1.8) * vForkAO;
+          vec3 nightBark = base * creviceAO * vForkAO * vec3(0.28, 0.36, 0.54) * (0.35 + 0.75 * uMoonLux);
+          nightBark += vec3(0.36, 0.54, 0.85) * moonRim * 0.26 * uMoonLux;
+          lit = mix(lit, nightBark, uNightFactor);
+        }
 
         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
         #include <colorspace_fragment>
@@ -833,9 +877,83 @@ export function createTrunkAndBranches() {
     group.add(twigMesh);
   }
 
-  group.userData.setSun = (sunDir, sunColor) => {
+  // Graceful skeletal Japanese maple (Acer palmatum) fine winter twigs radiating from outer branch tips
+  // (Hidden in Spring/Summer/Autumn to keep exact Classic Ref look; revealed cleanly in Winter!)
+  const winterTwigGroup = new THREE.Group();
+  winterTwigGroup.name = 'WinterSkeletalMapleTwigs';
+  winterTwigGroup.visible = false;
+  const winterAnchors = [4, 5, 6, 7, 8, 9, 14, 15, 16, 17];
+  let twSeed = 91827;
+  const twRand = () => {
+    twSeed = (twSeed * 16807) % 2147483647;
+    return (twSeed - 1) / 2147483646;
+  };
+  for (const bIdx of winterAnchors) {
+    const parentCurve = curveMap.get(bIdx);
+    if (!parentCurve) continue;
+    const forks = bIdx === 9 ? 5 : 4;
+    for (let f = 0; f < forks; f++) {
+      const tStart = 0.52 + (f / Math.max(1, forks - 1)) * 0.46;
+      const start = parentCurve.getPointAt(Math.min(0.98, tStart));
+      const outDir = new THREE.Vector3(
+        start.x + (twRand() - 0.5) * 1.4,
+        Math.max(0.2, start.y * 0.55 - 0.6),
+        start.z + (twRand() - 0.5) * 1.4,
+      ).normalize();
+      const len = 0.85 + twRand() * 0.85;
+      const mid = start.clone().addScaledVector(outDir, len * 0.52).add(new THREE.Vector3(0, 0.22 + twRand() * 0.25, 0));
+      const tip = start.clone().addScaledVector(outDir, len).add(new THREE.Vector3((twRand() - 0.5) * 0.35, 0.42 + twRand() * 0.45, (twRand() - 0.5) * 0.35));
+      const fineGeo = buildAnchoredTwig(
+        [[start.x, start.y, start.z], [mid.x, mid.y, mid.z], [tip.x, tip.y, tip.z]],
+        [0.032, 0.017, 0.007],
+      );
+      const m = new THREE.Mesh(fineGeo, barkMat);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      winterTwigGroup.add(m);
+
+      // Forked tertiary Y-twigs catching delicate snow outlines
+      const subDir = outDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), (twRand() > 0.5 ? 1 : -1) * (0.45 + twRand() * 0.45));
+      const subLen = 0.45 + twRand() * 0.48;
+      const subTip = mid.clone().addScaledVector(subDir, subLen).add(new THREE.Vector3(0, 0.28 + twRand() * 0.28, 0));
+      const subGeo = buildAnchoredTwig(
+        [[mid.x, mid.y, mid.z], [mid.x * 0.5 + subTip.x * 0.5, mid.y * 0.5 + subTip.y * 0.5 + 0.08, mid.z * 0.5 + subTip.z * 0.5], [subTip.x, subTip.y, subTip.z]],
+        [0.018, 0.010, 0.005],
+      );
+      const sm = new THREE.Mesh(subGeo, barkMat);
+      sm.castShadow = false;
+      winterTwigGroup.add(sm);
+    }
+  }
+  group.add(winterTwigGroup);
+
+  group.userData.setEnvironment = (seasonState, snowAmount = 0, rainWetness = 0) => {
+    barkMat.uniforms.uSnowCover.value = snowAmount;
+    barkMat.uniforms.uRainWetness.value = rainWetness;
+    barkMat.uniforms.uWinterFrost.value = seasonState.winter;
+    winterTwigGroup.visible = seasonState.winter > 0.22;
+    const b = barkMat.uniforms.uCanopyBounceCol.value;
+    // Autumn warm red-orange bounce -> Spring/Summer lush green bounce -> Winter icy blue bounce!
+    b.setRGB(
+      0.95 * seasonState.autumn + 0.32 * seasonState.spring + 0.24 * seasonState.summer + 0.58 * seasonState.winter,
+      0.30 * seasonState.autumn + 0.68 * seasonState.spring + 0.58 * seasonState.summer + 0.72 * seasonState.winter,
+      0.10 * seasonState.autumn + 0.20 * seasonState.spring + 0.16 * seasonState.summer + 0.92 * seasonState.winter,
+    );
+  };
+
+  group.userData.setSun = (sunDir, sunColor, nightFactor = 0, moonLux = 0.85) => {
     barkMat.uniforms.uSunDir.value.copy(sunDir).normalize();
     if (sunColor) barkMat.uniforms.uSunColor.value.copy(sunColor);
+    barkMat.uniforms.uNightFactor.value = nightFactor;
+    barkMat.uniforms.uMoonLux.value = moonLux;
+  };
+
+  group.userData.setWind = (shared) => {
+    barkMat.uniforms.uWindTime.value = shared.uWindTime.value;
+    barkMat.uniforms.uWindDir.value.copy(shared.uWindDir.value);
+    barkMat.uniforms.uWindStrength.value = shared.uWindStrength.value;
+    barkMat.uniforms.uWindTurbulence.value = shared.uWindTurbulence.value;
+    barkMat.uniforms.uWindLowQuality.value = shared.uWindLowQuality.value;
   };
 
   return group;

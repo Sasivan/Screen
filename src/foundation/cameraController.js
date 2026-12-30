@@ -54,10 +54,10 @@ export function createCameraController({ camera, domElement, presetConfig = {} }
   controls.enablePan = false;
   controls.enableRotate = true;
   controls.enableZoom = true;
-  controls.minDistance = presetConfig.minDistance ?? 5.2;
-  controls.maxDistance = presetConfig.maxDistance ?? 28;
-  controls.minPolarAngle = presetConfig.minPolarAngle ?? 0.12;
-  controls.maxPolarAngle = presetConfig.maxPolarAngle ?? 1.72;
+  controls.minDistance = presetConfig.minDistance ?? 5.0;
+  controls.maxDistance = presetConfig.maxDistance ?? 34;
+  controls.minPolarAngle = presetConfig.minPolarAngle ?? 0.06;
+  controls.maxPolarAngle = presetConfig.maxPolarAngle ?? 2.26; // ~130° lets mouse tilt up to see Sun & Moon!
   controls.update();
   controls.saveState();
 

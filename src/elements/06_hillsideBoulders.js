@@ -31,15 +31,43 @@ function createBoulderGeometry(radius, seed) {
 }
 
 export function createHillsideBoulders() {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.0,
+    flatShading: true,
+  });
+  // Reversible seasonal moss, rain wetness & snow caps on upward faces!
+  mat.userData.uSnowCover = { value: 0.0 };
+  mat.userData.uMossMix = { value: 0.0 };
+  mat.userData.uRainWetness = { value: 0.0 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSnowCover = mat.userData.uSnowCover;
+    shader.uniforms.uMossMix = mat.userData.uMossMix;
+    shader.uniforms.uRainWetness = mat.userData.uRainWetness;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockWorldN;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvRockWorldN = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSnowCover;\nuniform float uMossMix;\nuniform float uRainWetness;\nvarying vec3 vRockWorldN;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float topUp = smoothstep(0.30, 0.72, vRockWorldN.y);
+        if (uMossMix > 0.005) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.48, 0.18), topUp * uMossMix * 0.45);
+        if (uRainWetness > 0.005) diffuseColor.rgb *= (1.0 - uRainWetness * 0.34);
+        if (uSnowCover > 0.005) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 1.0), topUp * uSnowCover * 0.94);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'hillside-boulders-env-v1';
+
   const mesh = new THREE.InstancedMesh(
     createBoulderGeometry(1, 1.3),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.84,
-      metalness: 0.0,
-      flatShading: true,
-    }),
+    mat,
     4,
   );
   mesh.name = '06_StylizedHillsideBoulders';

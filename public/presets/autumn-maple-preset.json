@@ -6,10 +6,10 @@
     "position": [0.08, 2.35, 12.65],
     "target": [0.18, 2.75, -0.35],
     "fov": 44,
-    "minDistance": 5.2,
-    "maxDistance": 28,
-    "minPolarAngle": 0.12,
-    "maxPolarAngle": 1.72
+    "minDistance": 5.0,
+    "maxDistance": 34,
+    "minPolarAngle": 0.06,
+    "maxPolarAngle": 2.26
   },
   "sun": {
     "azimuth": -56,

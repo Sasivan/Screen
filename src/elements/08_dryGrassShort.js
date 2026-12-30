@@ -20,26 +20,76 @@ export function createGrassBladeGeometry(height = 0.45, width = 0.06) {
 
 export function createGrassMaterial(color, roughness = 0.85) {
   const material = new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide });
+  material.userData.uGrassSnow = { value: 0.0 };
+  material.userData.uGrassWet = { value: 0.0 };
+  material.userData.uGrassSpring = { value: 0.0 };
+  material.userData.uGrassSummer = { value: 0.0 };
+  material.userData.uGrassWinter = { value: 0.0 };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassTime = { value: 0 };
+    shader.uniforms.uGrassStrength = { value: 0.6 };
+    shader.uniforms.uGrassDir = { value: new THREE.Vector2(0.95, 0.31) };
+    shader.uniforms.uGrassSnow = material.userData.uGrassSnow;
+    shader.uniforms.uGrassWet = material.userData.uGrassWet;
+    shader.uniforms.uGrassSpring = material.userData.uGrassSpring;
+    shader.uniforms.uGrassSummer = material.userData.uGrassSummer;
+    shader.uniforms.uGrassWinter = material.userData.uGrassWinter;
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
-      '#include <common>\nuniform float uGrassTime;',
+      '#include <common>\nuniform float uGrassTime;\nuniform float uGrassStrength;\nuniform vec2 uGrassDir;\nuniform float uGrassSnow;\nuniform float uGrassWet;\nuniform float uGrassSpring;\nuniform float uGrassSummer;\nuniform float uGrassWinter;\nvarying float vBladeH;',
     ).replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
+       vBladeH = clamp(position.y / 0.32, 0.0, 1.0);
        float bladeBend = position.y * position.y;
-       transformed.x += sin(uGrassTime * 1.35 + instanceMatrix[3].x * 0.72 + position.y * 2.1) * 0.11 * bladeBend;
-       transformed.z += cos(uGrassTime * 1.08 + instanceMatrix[3].z * 0.64 + position.y * 1.8) * 0.045 * bladeBend;`,
+       // Winter grass shrinks under snowpack; Summer stands tall & lush!
+       float seasonH = 1.0 + uGrassSummer * 0.22 - max(uGrassSnow, uGrassWinter) * 0.48;
+       float windAmp = uGrassStrength * (1.0 - max(uGrassSnow, uGrassWinter) * 0.55) * (1.0 + uGrassWet * 0.35);
+       float gWave = sin(uGrassTime * (1.35 + uGrassWet * 0.8) + instanceMatrix[3].x * 0.72 + position.y * 2.1) * 0.14 * windAmp;
+       float gCross = cos(uGrassTime * 1.08 + instanceMatrix[3].z * 0.64 + position.y * 1.8) * 0.055 * windAmp;
+       // Heavy rain & snow flatten/droop blades realistically along wind direction!
+       float droop = uGrassWet * 0.55 + max(uGrassSnow, uGrassWinter) * 0.72;
+       transformed.x += (uGrassDir.x * (gWave + droop * 0.32) - uGrassDir.y * gCross) * bladeBend * 3.0;
+       transformed.z += (uGrassDir.y * (gWave + droop * 0.32) + uGrassDir.x * gCross) * bladeBend * 3.0;
+       transformed.y *= max(0.32, seasonH);`,
     );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uGrassSnow;\nuniform float uGrassWet;\nuniform float uGrassSpring;\nuniform float uGrassSummer;\nuniform float uGrassWinter;\nvarying float vBladeH;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // True seasonal grass colors (replaces muddy brown multiply in Spring/Summer; exact gold-amber in Autumn!)
+        if (uGrassSpring > 0.005) {
+          vec3 spGrass = mix(vec3(0.18, 0.42, 0.08), vec3(0.46, 0.78, 0.16), vBladeH);
+          diffuseColor.rgb = mix(diffuseColor.rgb, spGrass, uGrassSpring);
+        }
+        if (uGrassSummer > 0.005) {
+          vec3 suGrass = mix(vec3(0.10, 0.30, 0.06), vec3(0.28, 0.62, 0.12), vBladeH);
+          diffuseColor.rgb = mix(diffuseColor.rgb, suGrass, uGrassSummer);
+        }
+        if (uGrassWinter > 0.005) {
+          vec3 wiGrass = mix(vec3(0.32, 0.30, 0.28), vec3(0.76, 0.80, 0.86), vBladeH);
+          diffuseColor.rgb = mix(diffuseColor.rgb, wiGrass, uGrassWinter * 0.86);
+        }
+        if (uGrassWet > 0.005) {
+          diffuseColor.rgb *= (1.0 - uGrassWet * 0.32);
+        }
+        if (uGrassSnow > 0.005) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), smoothstep(0.16, 0.78, vBladeH) * uGrassSnow * 0.92);
+        }`,
+      );
     material.userData.grassUniform = shader.uniforms.uGrassTime;
+    material.userData.grassStrength = shader.uniforms.uGrassStrength;
+    material.userData.grassDir = shader.uniforms.uGrassDir;
   };
-  material.customProgramCacheKey = () => 'autumn-instanced-grass-wind-v1';
+  material.customProgramCacheKey = () => 'autumn-instanced-grass-wind-env-v4';
   return material;
 }
 
-export function updateGrassWind(material, time) {
+export function updateGrassWind(material, time, strength = 0.6, dirVec = null) {
   if (material.userData.grassUniform) material.userData.grassUniform.value = time;
+  if (material.userData.grassStrength) material.userData.grassStrength.value = strength;
+  if (dirVec && material.userData.grassDir) material.userData.grassDir.value.copy(dirVec);
 }
 
 export function createDryGrassShort({ count = 1400 } = {}) {
