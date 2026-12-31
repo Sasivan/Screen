@@ -42,18 +42,6 @@
         <div class="dock-top-actions">
           <button
             type="button"
-            id="panel-pin"
-            class="dock-icon-btn"
-            aria-pressed="false"
-            title="Pin panel to right side and shift scene left"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6z" />
-              <path d="M12 15v5" />
-            </svg>
-          </button>
-          <button
-            type="button"
             id="dock-toggle"
             class="dock-toggle"
             aria-expanded="false"
@@ -69,9 +57,8 @@
         </div>
 
         <div id="dock-body" class="dock-body" hidden>
-          <!-- Global Admin Toolbar -->
+          <!-- Global Admin Toolbar: Reset All LEFT · Title · Pin RIGHT (Pin visible ONLY when opened!) -->
           <div class="admin-toolbar" aria-label="Admin panel actions">
-            <span class="admin-tag">Admin Dev Panel</span>
             <button
               type="button"
               id="reset-all-btn"
@@ -84,66 +71,128 @@
               </svg>
               <span>Reset All</span>
             </button>
-          </div>
-
-          <!-- Saved Presets Manager (save/load complete toggle & override configurations) -->
-          <section class="preset-card" id="preset-card" aria-label="Saved environment presets">
-            <div class="preset-head">
-              <span class="preset-title">Presets</span>
-              <div class="preset-actions">
-                <select id="preset-select" class="preset-select" aria-label="Jump to preset">
-                  <option value="">Choose...</option>
-                </select>
-                <button type="button" id="preset-add-btn" class="preset-add-btn" title="Save current toggle configuration as a named preset">+ Add</button>
-              </div>
-            </div>
-            <form id="preset-save-form" class="preset-save-form" hidden>
-              <input id="preset-name-input" type="text" maxlength="32" placeholder="Preset name..." aria-label="New preset name" />
-              <button type="submit" class="preset-confirm-btn">Save</button>
-              <button type="button" id="preset-cancel-btn" class="preset-cancel-btn" aria-label="Cancel">×</button>
-            </form>
-            <div id="preset-list" class="preset-list" role="group" aria-label="Activate saved preset"></div>
-          </section>
-
-          <!-- Master Live World Start / Stop Bar (1h/s rotation + revolution + auto weather + wind + dynamic ground leaves) -->
-          <div class="live-start-bar" aria-label="Master live world simulation">
+            <span class="admin-tag">Admin Dev</span>
             <button
               type="button"
-              id="sim-start"
-              class="sim-start-btn"
+              id="panel-pin"
+              class="dock-icon-btn"
               aria-pressed="false"
-              title="Start continuous live cycle: strictly linked day/night, 12-month calendar seasons, auto weather & wind"
+              title="Pin panel to right side and shift scene left"
             >
-              <svg class="sim-icon-play" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8 5.5v13l10-6.5z" />
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6z" />
+                <path d="M12 15v5" />
               </svg>
-              <span id="sim-start-label">Start Live Cycle</span>
             </button>
-
-            <div class="sim-speed-row" role="group" aria-label="Live cycle speed">
-              <button type="button" class="sim-speed-btn" data-scale="minute" title="Slow: 1 minute per second">Slow</button>
-              <button type="button" class="sim-speed-btn is-active" data-scale="hour" title="Normal: 1 hour per second (24s = 1 day)">Normal</button>
-              <button type="button" class="sim-speed-btn" data-scale="day" title="Fast: 1 day per second">Fast</button>
-              <button type="button" class="sim-speed-btn" data-scale="week" title="Year: 1 week per second">Year</button>
-            </div>
-
-            <div class="year-dial-wrap">
-              <canvas
-                id="year-dial-canvas"
-                width="264"
-                height="264"
-                role="slider"
-                tabindex="0"
-                aria-label="Interactive circular year date dial"
-                aria-valuemin="0"
-                aria-valuemax="364"
-                aria-valuenow="288"
-              ></canvas>
-              <input id="sim-date-slider" type="range" min="0" max="364" step="1" value="288" hidden aria-hidden="true" />
-              <span id="sim-date-val" hidden>Oct 16</span>
-            </div>
-            <p id="sim-live-status" class="sim-live-status">Oct 16 · Peak Autumn · Clear</p>
           </div>
+
+          <!-- Collapsible Presets module (save/load complete toggle & override configurations) -->
+          <section class="panel-module" id="presets-module" aria-label="Saved environment presets">
+            <button
+              type="button"
+              id="presets-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="presets-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                </svg>
+                <strong>Presets</strong>
+              </span>
+              <span class="module-meta">
+                <em id="presets-badge" class="phase-badge phase-badge-cool">4 Saved</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+            <div id="presets-panel" class="module-body" hidden>
+              <div class="preset-card" id="preset-card">
+                <div class="preset-head">
+                  <span class="preset-title">Snapshots</span>
+                  <div class="preset-actions">
+                    <select id="preset-select" class="preset-select" aria-label="Jump to preset">
+                      <option value="">Choose...</option>
+                    </select>
+                    <button type="button" id="preset-add-btn" class="preset-add-btn" title="Save current toggle configuration as a named preset">+ Add</button>
+                  </div>
+                </div>
+                <form id="preset-save-form" class="preset-save-form" hidden>
+                  <input id="preset-name-input" type="text" maxlength="32" placeholder="Preset name..." aria-label="New preset name" />
+                  <button type="submit" class="preset-confirm-btn">Save</button>
+                  <button type="button" id="preset-cancel-btn" class="preset-cancel-btn" aria-label="Cancel">×</button>
+                </form>
+                <div id="preset-list" class="preset-list" role="group" aria-label="Activate saved preset"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Collapsible Live World Cycle & Year Date Dial module -->
+          <section class="panel-module" id="cycle-module" aria-label="Master live world simulation">
+            <button
+              type="button"
+              id="cycle-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="cycle-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 1 0 10 10" />
+                  <path d="M12 6v6l4 2" />
+                </svg>
+                <strong>Live Cycle &amp; Year</strong>
+              </span>
+              <span class="module-meta">
+                <em id="cycle-badge" class="phase-badge">Oct 16</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+            <div id="cycle-panel" class="module-body" hidden>
+              <div class="live-start-bar">
+                <button
+                  type="button"
+                  id="sim-start"
+                  class="sim-start-btn"
+                  aria-pressed="false"
+                  title="Start continuous live cycle: strictly linked day/night, 12-month calendar seasons, auto weather & wind"
+                >
+                  <svg class="sim-icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M8 5.5v13l10-6.5z" />
+                  </svg>
+                  <span id="sim-start-label">Start Live Cycle</span>
+                </button>
+
+                <div class="sim-speed-row" role="group" aria-label="Live cycle speed">
+                  <button type="button" class="sim-speed-btn" data-scale="minute" title="Slow: 1 minute per second">Slow</button>
+                  <button type="button" class="sim-speed-btn is-active" data-scale="hour" title="Normal: 1 hour per second (24s = 1 day)">Normal</button>
+                  <button type="button" class="sim-speed-btn" data-scale="day" title="Fast: 1 day per second">Fast</button>
+                  <button type="button" class="sim-speed-btn" data-scale="week" title="Year: 1 week per second">Year</button>
+                </div>
+
+                <div class="year-dial-wrap">
+                  <canvas
+                    id="year-dial-canvas"
+                    width="264"
+                    height="264"
+                    role="slider"
+                    tabindex="0"
+                    aria-label="Interactive circular year date dial"
+                    aria-valuemin="0"
+                    aria-valuemax="364"
+                    aria-valuenow="288"
+                  ></canvas>
+                  <input id="sim-date-slider" type="range" min="0" max="364" step="1" value="288" hidden aria-hidden="true" />
+                  <span id="sim-date-val" hidden>Oct 16</span>
+                </div>
+                <p id="sim-live-status" class="sim-live-status">Oct 16 · Peak Autumn · Clear</p>
+              </div>
+            </div>
+          </section>
 
           <!-- Collapsible Celestial module (Real Sun & Moon relative physics + drag-and-drop orbit) -->
           <section class="panel-module" id="celestial-module" aria-label="Celestial Sun and Moon physics controls">
@@ -151,7 +200,7 @@
               type="button"
               id="celestial-toggle"
               class="module-header"
-              aria-expanded="true"
+              aria-expanded="false"
               aria-controls="celestial-panel"
             >
               <span class="module-title">
@@ -170,7 +219,7 @@
               </span>
             </button>
 
-            <div id="celestial-panel" class="sun-panel">
+            <div id="celestial-panel" class="sun-panel" hidden>
               <div class="orbit-stage">
                 <canvas
                   id="sun-orbit-canvas"
@@ -241,6 +290,16 @@
                 <label class="sun-slider">
                   <span>Sun Elevation <em id="el-val">34°</em></span>
                   <input id="sun-elevation" type="range" min="-36" max="88" step="1" value="34" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Moon Phase <em id="cel-moon-phase-val">162°</em></span>
+                  <input id="cel-moon-phase" type="range" min="0" max="360" step="1" value="162" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Moon Glow Scale <em id="cel-moon-lux-val">1.00×</em></span>
+                  <input id="cel-moon-lux" type="range" min="0" max="2" step="0.05" value="1" />
                 </label>
               </div>
             </div>
@@ -361,6 +420,28 @@
                 <button type="button" class="camera-preset" data-camera="top">Top View</button>
                 <button type="button" class="camera-preset" data-camera="cinematic">Cinematic</button>
               </div>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Field of View <em id="cam-fov-val">40°</em></span>
+                  <input id="cam-fov" type="range" min="25" max="75" step="1" value="40" />
+                </label>
+                <label class="sun-slider">
+                  <span>Damping <em id="cam-damp-val">0.065</em></span>
+                  <input id="cam-damp" type="range" min="0.01" max="0.22" step="0.005" value="0.065" />
+                </label>
+                <label class="sun-slider">
+                  <span>Min Distance <em id="cam-min-val">5.0m</em></span>
+                  <input id="cam-min-dist" type="range" min="2" max="24" step="0.5" value="5" />
+                </label>
+                <label class="sun-slider">
+                  <span>Max Distance <em id="cam-max-val">34m</em></span>
+                  <input id="cam-max-dist" type="range" min="20" max="260" step="2" value="34" />
+                </label>
+                <label class="sun-slider">
+                  <span>Auto-Orbit Speed <em id="cam-orbit-val">Off</em></span>
+                  <input id="cam-orbit-speed" type="range" min="0" max="4" step="0.1" value="0" />
+                </label>
+              </div>
               <button type="button" id="camera-reset" class="sun-chip full-chip">Reset Camera</button>
             </div>
           </section>
@@ -479,6 +560,21 @@
                   <span>Bloom Strength <em id="q-bloom-val">0.16</em></span>
                   <input id="q-bloom-strength" type="range" min="0" max="0.5" step="0.02" value="0.16" />
                 </label>
+
+                <label class="sun-slider">
+                  <span>Bloom Threshold <em id="q-bloom-thresh-val">0.92</em></span>
+                  <input id="q-bloom-thresh" type="range" min="0.3" max="1.2" step="0.02" value="0.92" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Bloom Radius <em id="q-bloom-rad-val">0.42</em></span>
+                  <input id="q-bloom-rad" type="range" min="0" max="1" step="0.02" value="0.42" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Env IBL Intensity <em id="q-ibl-val">0.28</em></span>
+                  <input id="q-ibl-int" type="range" min="0" max="1" step="0.02" value="0.28" />
+                </label>
               </div>
 
               <p id="quality-note" class="export-status">1.75× DPR · 1536px PCF</p>
@@ -551,6 +647,10 @@
                 <label class="sun-slider">
                   <span>Turbulence <em id="w-turb-val">0.38</em></span>
                   <input id="w-turb" type="range" min="0" max="1.5" step="0.02" value="0.38" />
+                </label>
+                <label class="sun-slider">
+                  <span>Gust / Weight <em id="w-gust-val">1.00×</em></span>
+                  <input id="w-gust" type="range" min="0" max="2" step="0.05" value="1" />
                 </label>
               </div>
             </div>
@@ -754,10 +854,28 @@
                 <button type="button" class="season-btn" data-season="winter">Winter</button>
               </div>
 
-              <label class="sun-slider">
-                <span>Transition Speed <em id="wx-speed-val">1.20×</em></span>
-                <input id="wx-speed" type="range" min="0.3" max="3.0" step="0.1" value="1.2" />
-              </label>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Year Day <em id="s-day-val">Oct 16</em></span>
+                  <input id="s-year-day" type="range" min="0" max="364" step="1" value="273" />
+                </label>
+                <label class="sun-slider">
+                  <span>Transition Speed <em id="wx-speed-val">1.20×</em></span>
+                  <input id="wx-speed" type="range" min="0.3" max="3.0" step="0.1" value="1.2" />
+                </label>
+                <label class="sun-slider">
+                  <span>Winter Shed <em id="s-shed-val">Auto</em></span>
+                  <input id="s-winter-shed" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Snow Base Scale <em id="s-snow-val">1.00×</em></span>
+                  <input id="s-snow-base" type="range" min="0" max="2" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Canopy Leaf Rate <em id="s-leaf-val">Auto</em></span>
+                  <input id="s-leaf-rate" type="range" min="0" max="2.5" step="0.05" value="1" />
+                </label>
+              </div>
 
               <button type="button" id="season-reset" class="sun-chip full-chip">Reset Season</button>
               <button type="button" class="lock-pill" data-lock="season" aria-pressed="false">Lifecycle: Auto</button>
@@ -809,6 +927,21 @@
                   <span>Particle Density <em id="wx-density-val">1.00×</em></span>
                   <input id="wx-density" type="range" min="0.2" max="1.5" step="0.05" value="1" />
                 </label>
+
+                <label class="sun-slider">
+                  <span>Snow Accumulation <em id="wx-snow-val">Auto</em></span>
+                  <input id="wx-snow-acc" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Rain Wetness <em id="wx-wet-val">Auto</em></span>
+                  <input id="wx-wet-acc" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+
+                <label class="sun-slider">
+                  <span>Fog Density <em id="wx-fog-val">Auto</em></span>
+                  <input id="wx-fog-dens" type="range" min="0" max="0.03" step="0.0005" value="0.002" />
+                </label>
               </div>
 
               <div class="motion-row">
@@ -846,6 +979,18 @@
                   <input id="adm-cloud-speed" type="range" min="0" max="3" step="0.05" value="1" />
                 </label>
                 <label class="sun-slider">
+                  <span>Coverage Shift <em id="adm-sky-cov-val">0.00</em></span>
+                  <input id="adm-sky-cov" type="range" min="-0.25" max="0.35" step="0.01" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Edge Softness <em id="adm-sky-edge-val">0.14</em></span>
+                  <input id="adm-sky-edge" type="range" min="0.04" max="0.35" step="0.01" value="0.14" />
+                </label>
+                <label class="sun-slider">
+                  <span>Cloud Brightness <em id="adm-sky-bright-val">1.00×</em></span>
+                  <input id="adm-sky-bright" type="range" min="0.4" max="1.6" step="0.02" value="1" />
+                </label>
+                <label class="sun-slider">
                   <span>Overcast Amount <em id="adm-overcast-val">Auto</em></span>
                   <input id="adm-overcast" type="range" min="0" max="1" step="0.02" value="0" />
                 </label>
@@ -864,13 +1009,14 @@
                 <strong>Cloud Ocean</strong>
               </span>
               <span class="module-meta">
-                <em id="ocean-cloud-badge" class="phase-badge phase-badge-cool">On</em>
+                <em id="ocean-cloud-badge" class="phase-badge phase-badge-cool">HIGH</em>
                 <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
               </span>
             </button>
             <div id="ocean-cloud-panel" class="module-body" hidden>
               <div class="motion-row">
                 <button type="button" id="adm-ocean-vis" class="motion-btn" aria-pressed="true">Ocean On</button>
+                <button type="button" id="adm-ocean-overcast-auto" class="sun-chip" aria-pressed="true">Shade Auto</button>
               </div>
               <div class="q-row q-row-col">
                 <span>Volumetric Steps</span>
@@ -879,6 +1025,28 @@
                   <button type="button" class="adm-ocean-q-btn" data-ocean-q="medium">Med</button>
                   <button type="button" class="adm-ocean-q-btn is-active" data-ocean-q="high">High</button>
                 </div>
+              </div>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Drift Speed <em id="adm-ocean-speed-val">1.00×</em></span>
+                  <input id="adm-ocean-speed" type="range" min="0" max="3" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Density / Thickness <em id="adm-ocean-dens-val">1.00×</em></span>
+                  <input id="adm-ocean-dens" type="range" min="0.2" max="2" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Top Elevation <em id="adm-ocean-top-val">-78m</em></span>
+                  <input id="adm-ocean-top" type="range" min="-108" max="-58" step="1" value="-78" />
+                </label>
+                <label class="sun-slider">
+                  <span>Horizon Fade Dist <em id="adm-ocean-dist-val">1.00×</em></span>
+                  <input id="adm-ocean-dist" type="range" min="0.4" max="2" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Storm Shade <em id="adm-ocean-overcast-val">Auto</em></span>
+                  <input id="adm-ocean-overcast" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
               </div>
             </div>
           </section>
@@ -904,12 +1072,31 @@
                 <button type="button" id="adm-canopy-vis" class="motion-btn" aria-pressed="true">Canopy On</button>
               </div>
               <div class="motion-row">
-                <button type="button" id="adm-shed-auto" class="sun-chip full-chip" aria-pressed="true">Winter Shed: Auto</button>
+                <button type="button" id="adm-shed-auto" class="sun-chip" aria-pressed="true">Shed: Auto</button>
+                <button type="button" id="adm-tree-auto" class="sun-chip" aria-pressed="true">Bark/Snow: Auto</button>
               </div>
-              <label class="sun-slider">
-                <span>Manual Shed Override <em id="adm-shed-val">Auto</em></span>
-                <input id="adm-shed" type="range" min="0" max="1" step="0.02" value="0" />
-              </label>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Winter Shed <em id="adm-shed-val">Auto</em></span>
+                  <input id="adm-shed" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Canopy Snow Attach <em id="adm-canopy-snow-val">Auto</em></span>
+                  <input id="adm-canopy-snow" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Bark Snow Pillows <em id="adm-bark-snow-val">Auto</em></span>
+                  <input id="adm-bark-snow" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Bark Moss &amp; Lichen <em id="adm-bark-moss-val">Auto</em></span>
+                  <input id="adm-bark-moss" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Bark Wetness / Sheen <em id="adm-bark-wet-val">Auto</em></span>
+                  <input id="adm-bark-wet" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+              </div>
             </div>
           </section>
 
@@ -937,12 +1124,30 @@
                 <button type="button" class="adm-vis-btn is-active" data-vis-el="roots" aria-pressed="true">Roots</button>
               </div>
               <div class="motion-row">
-                <button type="button" id="adm-stone-rough-auto" class="sun-chip full-chip" aria-pressed="true">Roughness: Auto</button>
+                <button type="button" id="adm-stone-rough-auto" class="sun-chip full-chip" aria-pressed="true">Stone Materials: Auto</button>
               </div>
-              <label class="sun-slider">
-                <span>Stone Roughness <em id="adm-stone-rough-val">Auto</em></span>
-                <input id="adm-stone-rough" type="range" min="0.28" max="0.96" step="0.02" value="0.78" />
-              </label>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Stone Roughness <em id="adm-stone-rough-val">Auto</em></span>
+                  <input id="adm-stone-rough" type="range" min="0.28" max="0.96" step="0.02" value="0.78" />
+                </label>
+                <label class="sun-slider">
+                  <span>Stone Snow Cover <em id="adm-stone-snow-val">Auto</em></span>
+                  <input id="adm-stone-snow" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Stone Rain Wetness <em id="adm-stone-wet-val">Auto</em></span>
+                  <input id="adm-stone-wet" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Rock Moss Amount <em id="adm-stone-moss-val">Auto</em></span>
+                  <input id="adm-stone-moss" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Frost / Ice Glaze <em id="adm-stone-frost-val">Auto</em></span>
+                  <input id="adm-stone-frost" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+              </div>
             </div>
           </section>
 
@@ -975,8 +1180,24 @@
                   <input id="adm-ice" type="range" min="0" max="1" step="0.02" value="0" />
                 </label>
                 <label class="sun-slider">
+                  <span>Snow on Ice <em id="adm-snow-on-ice-val">Auto</em></span>
+                  <input id="adm-snow-on-ice" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
                   <span>Flow Speed <em id="adm-flow-val">Auto</em></span>
                   <input id="adm-flow" type="range" min="0" max="2.5" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Foam &amp; Boil Boost <em id="adm-foam-val">Auto</em></span>
+                  <input id="adm-foam-boost" type="range" min="0" max="1.5" step="0.05" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Mist Opacity <em id="adm-mist-op-val">Auto</em></span>
+                  <input id="adm-mist-op" type="range" min="0" max="1" step="0.02" value="0.56" />
+                </label>
+                <label class="sun-slider">
+                  <span>Runoff Turbidity <em id="adm-turbidity-val">Auto</em></span>
+                  <input id="adm-turbidity" type="range" min="0" max="1" step="0.02" value="0" />
                 </label>
               </div>
             </div>
@@ -1002,7 +1223,61 @@
                 <button type="button" id="adm-canopy-shad" class="motion-btn" aria-pressed="true">Leaf Shad</button>
                 <button type="button" id="adm-drift-shad" class="motion-btn" aria-pressed="true">Fall Shad</button>
               </div>
+              <div class="motion-row">
+                <button type="button" id="adm-shad-auto" class="sun-chip full-chip" aria-pressed="true">Shadow Physics: Auto</button>
+              </div>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Shadow Density <em id="adm-shad-int-val">Auto</em></span>
+                  <input id="adm-shad-int" type="range" min="0" max="1" step="0.02" value="0.88" />
+                </label>
+                <label class="sun-slider">
+                  <span>Penumbra Softness <em id="adm-shad-rad-val">Auto</em></span>
+                  <input id="adm-shad-rad" type="range" min="0.5" max="6" step="0.1" value="2.1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Depth Bias <em id="adm-shad-bias-val">Auto</em></span>
+                  <input id="adm-shad-bias" type="range" min="-0.003" max="0.0005" step="0.00005" value="-0.00055" />
+                </label>
+                <label class="sun-slider">
+                  <span>Normal Bias <em id="adm-shad-nbias-val">Auto</em></span>
+                  <input id="adm-shad-nbias" type="range" min="0.01" max="0.3" step="0.005" value="0.09" />
+                </label>
+                <label class="sun-slider">
+                  <span>Frustum Size <em id="adm-shad-frustum-val">Auto</em></span>
+                  <input id="adm-shad-frustum" type="range" min="20" max="160" step="2" value="84" />
+                </label>
+              </div>
               <p id="adm-shadow-stats" class="export-status">Sun · Density 0.88 · Radius 2.08 · 8.1cm</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Reset Sections module (directly ABOVE Export!) -->
+          <section class="panel-module" id="reset-module" aria-label="Reset sections and saved data">
+            <button type="button" id="reset-toggle" class="module-header" aria-expanded="false" aria-controls="reset-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <strong>Reset Sections</strong>
+              </span>
+              <span class="module-meta">
+                <em class="phase-badge phase-badge-cool">Groups</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="reset-panel" class="module-body" hidden>
+              <div class="reset-group-grid" role="group" aria-label="Group reset buttons">
+                <button type="button" class="reset-group-btn reset-group-btn-danger" data-reset-group="all">Reset All to Default</button>
+                <button type="button" class="reset-group-btn" data-reset-group="sky">Sky &amp; Clouds</button>
+                <button type="button" class="reset-group-btn" data-reset-group="tree">Tree &amp; Leaves</button>
+                <button type="button" class="reset-group-btn" data-reset-group="rocks">Rocks &amp; Water</button>
+                <button type="button" class="reset-group-btn" data-reset-group="env">Weather &amp; Seasons</button>
+                <button type="button" class="reset-group-btn" data-reset-group="light">Light &amp; Shadows</button>
+                <button type="button" class="reset-group-btn" data-reset-group="presets">Clear Presets</button>
+              </div>
+              <p id="reset-status" class="export-status">Restore individual groups or full Autumn Sunset defaults.</p>
             </div>
           </section>
 

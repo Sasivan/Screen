@@ -25,6 +25,9 @@ export const QUALITY_PRESETS = Object.freeze({
     useEnvironmentIBL: false,
     postProcessing: false,
     bloomStrength: 0.16,
+    bloomThreshold: 0.92,
+    bloomRadius: 0.42,
+    iblIntensity: 0.28,
   }),
   low: Object.freeze({
     id: 'low',
@@ -37,6 +40,9 @@ export const QUALITY_PRESETS = Object.freeze({
     useEnvironmentIBL: false,
     postProcessing: false,
     bloomStrength: 0.0,
+    bloomThreshold: 0.92,
+    bloomRadius: 0.42,
+    iblIntensity: 0.22,
   }),
   medium: Object.freeze({
     id: 'medium',
@@ -49,6 +55,9 @@ export const QUALITY_PRESETS = Object.freeze({
     useEnvironmentIBL: false,
     postProcessing: false,
     bloomStrength: 0.12,
+    bloomThreshold: 0.92,
+    bloomRadius: 0.42,
+    iblIntensity: 0.28,
   }),
   high: Object.freeze({
     id: 'high',
@@ -61,6 +70,9 @@ export const QUALITY_PRESETS = Object.freeze({
     useEnvironmentIBL: true,
     postProcessing: true,
     bloomStrength: 0.18,
+    bloomThreshold: 0.90,
+    bloomRadius: 0.45,
+    iblIntensity: 0.34,
   }),
 });
 
@@ -84,6 +96,9 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
     useEnvironmentIBL: QUALITY_PRESETS.default.useEnvironmentIBL,
     postProcessing: QUALITY_PRESETS.default.postProcessing,
     bloomStrength: QUALITY_PRESETS.default.bloomStrength,
+    bloomThreshold: QUALITY_PRESETS.default.bloomThreshold,
+    bloomRadius: QUALITY_PRESETS.default.bloomRadius,
+    iblIntensity: QUALITY_PRESETS.default.iblIntensity,
   };
 
   let composer = null;
@@ -120,8 +135,8 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
         bloomPass = new UnrealBloomPass(
           new THREE.Vector2(width, height),
           settings.bloomStrength,
-          0.42,
-          0.92,
+          settings.bloomRadius,
+          settings.bloomThreshold,
         );
         outputPass = new OutputPass();
         composer.addPass(renderPass);
@@ -133,6 +148,8 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
       }
     } else if (bloomPass) {
       bloomPass.strength = settings.bloomStrength;
+      bloomPass.radius = settings.bloomRadius;
+      bloomPass.threshold = settings.bloomThreshold;
     }
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(width, height);
@@ -178,6 +195,9 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
 
     updateAnisotropy(settings.anisotropy);
     lighting?.setEnvironmentEnabled?.(settings.useEnvironmentIBL);
+    if (settings.useEnvironmentIBL && scene) {
+      scene.environmentIntensity = settings.iblIntensity;
+    }
     ensureComposer();
 
     const state = getState();
@@ -202,6 +222,9 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
       useEnvironmentIBL: preset.useEnvironmentIBL,
       postProcessing: preset.postProcessing,
       bloomStrength: preset.bloomStrength,
+      bloomThreshold: preset.bloomThreshold,
+      bloomRadius: preset.bloomRadius,
+      iblIntensity: preset.iblIntensity,
     };
     return commitSettings();
   }
@@ -232,6 +255,15 @@ export function createQualityManager({ renderer, scene, camera, sunLight, lighti
     }
     if (partial.bloomStrength !== undefined) {
       settings.bloomStrength = THREE.MathUtils.clamp(Number(partial.bloomStrength), 0, 0.5);
+    }
+    if (partial.bloomThreshold !== undefined) {
+      settings.bloomThreshold = THREE.MathUtils.clamp(Number(partial.bloomThreshold), 0.3, 1.2);
+    }
+    if (partial.bloomRadius !== undefined) {
+      settings.bloomRadius = THREE.MathUtils.clamp(Number(partial.bloomRadius), 0, 1.0);
+    }
+    if (partial.iblIntensity !== undefined) {
+      settings.iblIntensity = THREE.MathUtils.clamp(Number(partial.iblIntensity), 0, 1.0);
     }
     return commitSettings();
   }

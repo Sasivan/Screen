@@ -88,6 +88,14 @@ export function createLightingRig({ scene, renderer }) {
   const activeColorObj = new THREE.Color();
 
   let shadowDist = 22;
+  let baseShadowBounds = { left: -14, right: 14, top: 15, bottom: -12, near: 1, far: 48, dist: 22 };
+  const shadowOverrides = {
+    intensity: null,
+    radius: null,
+    bias: null,
+    normalBias: null,
+    frustumSize: null,
+  };
   let lastShadowPhysics = {
     source: 'sun',
     intensity: 0.92,
@@ -101,20 +109,39 @@ export function createLightingRig({ scene, renderer }) {
   };
 
   function setShadowBounds({ left = -14, right = 14, top = 15, bottom = -12, near = 1, far = 48, dist = 22 } = {}) {
-    sunLight.shadow.camera.left = left;
-    sunLight.shadow.camera.right = right;
-    sunLight.shadow.camera.top = top;
-    sunLight.shadow.camera.bottom = bottom;
+    baseShadowBounds = { left, right, top, bottom, near, far, dist };
+    const half = shadowOverrides.frustumSize !== null ? shadowOverrides.frustumSize * 0.5 : null;
+    const l = half !== null ? -half : left;
+    const r = half !== null ? half : right;
+    const t = half !== null ? half : top;
+    const b = half !== null ? -half : bottom;
+    sunLight.shadow.camera.left = l;
+    sunLight.shadow.camera.right = r;
+    sunLight.shadow.camera.top = t;
+    sunLight.shadow.camera.bottom = b;
     sunLight.shadow.camera.near = near;
     sunLight.shadow.camera.far = far;
     sunLight.shadow.camera.updateProjectionMatrix();
     // Scale shadow normalBias to shadow-map texel size so huge island cliffs & boulders have zero acne stippling!
-    const frustumW = Math.max(Math.abs(right - left), Math.abs(top - bottom));
+    const frustumW = Math.max(Math.abs(r - l), Math.abs(t - b));
     const mapW = sunLight.shadow.mapSize.x || 1024;
     const texelSize = frustumW / mapW;
-    sunLight.shadow.bias = frustumW > 60 ? -0.00055 : -0.00038;
-    sunLight.shadow.normalBias = THREE.MathUtils.clamp(texelSize * 0.95, 0.035, 0.14);
+    sunLight.shadow.bias = shadowOverrides.bias !== null
+      ? shadowOverrides.bias
+      : (frustumW > 60 ? -0.00055 : -0.00038);
+    sunLight.shadow.normalBias = shadowOverrides.normalBias !== null
+      ? shadowOverrides.normalBias
+      : THREE.MathUtils.clamp(texelSize * 0.95, 0.035, 0.14);
     shadowDist = dist;
+  }
+
+  function setShadowOverrides(partial = {}) {
+    if ('intensity' in partial) shadowOverrides.intensity = partial.intensity;
+    if ('radius' in partial) shadowOverrides.radius = partial.radius;
+    if ('bias' in partial) shadowOverrides.bias = partial.bias;
+    if ('normalBias' in partial) shadowOverrides.normalBias = partial.normalBias;
+    if ('frustumSize' in partial) shadowOverrides.frustumSize = partial.frustumSize;
+    setShadowBounds(baseShadowBounds);
   }
 
   function applySun({ azimuth, elevation, intensity, warmth, exposure, physics, fogColor, fogDensity, overcast = 0 }) {
@@ -164,8 +191,12 @@ export function createLightingRig({ scene, renderer }) {
     const nightRadius = THREE.MathUtils.lerp(4.2, 2.55, moonActive);
     const nightShadowInt = THREE.MathUtils.clamp(moonActive * 0.74 * (1 - atmDiff * 0.72), 0, 0.74);
 
-    const targetRadius = THREE.MathUtils.lerp(dayRadius, nightRadius, nightFactor);
-    const targetShadowInt = THREE.MathUtils.lerp(dayShadowInt, nightShadowInt, nightFactor);
+    const targetRadius = shadowOverrides.radius !== null
+      ? shadowOverrides.radius
+      : THREE.MathUtils.lerp(dayRadius, nightRadius, nightFactor);
+    const targetShadowInt = shadowOverrides.intensity !== null
+      ? shadowOverrides.intensity
+      : THREE.MathUtils.lerp(dayShadowInt, nightShadowInt, nightFactor);
     sunLight.shadow.radius = targetRadius;
     sunLight.shadow.intensity = targetShadowInt;
 
@@ -226,6 +257,7 @@ export function createLightingRig({ scene, renderer }) {
     fog,
     applySun,
     setShadowBounds,
+    setShadowOverrides,
     setEnvironmentEnabled,
     getShadowPhysics: () => ({ ...lastShadowPhysics }),
     dispose() {

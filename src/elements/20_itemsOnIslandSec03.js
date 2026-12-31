@@ -962,6 +962,7 @@ function patchRealisticBoulderMat(mat, key) {
   mat.userData.uSeasonWinter = { value: 0 };
   mat.userData.uFrostRim = { value: 0 };
   mat.userData.uFreeze = { value: 0 };
+  mat.userData.uMossOverride = { value: -1.0 };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, mat.userData);
     shader.vertexShader = shader.vertexShader
@@ -988,6 +989,7 @@ uniform float uSeasonAutumn;
 uniform float uSeasonWinter;
 uniform float uFrostRim;
 uniform float uFreeze;
+uniform float uMossOverride;
 varying vec3 vRkWorldN;
 varying vec3 vRkWorldPos;
 float rkH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -1008,7 +1010,7 @@ float rkFbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<3;i++){v+=a*rkN(p);p=p*2.13+
         float dustAmt = smoothstep(0.48, 0.84, macroG) * upSlope * (0.28 + uSeasonAutumn * 0.14);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.65, 0.56), dustAmt);
         // Subtle seasonal lichen/moss staining on shaded damp rock pockets (Spring/Summer/Rain!)
-        float mossGrow = clamp((uSeasonSpring * 0.65 + uSeasonSummer * 0.55) * (0.65 + uRainWetness * 0.40), 0.0, 0.85);
+        float mossGrow = (uMossOverride >= 0.0) ? uMossOverride : clamp((uSeasonSpring * 0.65 + uSeasonSummer * 0.55) * (0.65 + uRainWetness * 0.40), 0.0, 0.85);
         float mossMask = smoothstep(0.46, 0.78, macroG) * smoothstep(0.05, 0.65, 1.0 - abs(vRkWorldN.y - 0.35));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.46, 0.22), mossMask * mossGrow * 0.42);
         // Coordinated frost/ice sheen tied to Snow & Water freezing
@@ -1127,6 +1129,7 @@ function patchCobblePaverMat(mat, key) {
   mat.userData.uSeasonWinter = { value: 0 };
   mat.userData.uFrostRim = { value: 0 };
   mat.userData.uFreeze = { value: 0 };
+  mat.userData.uMossOverride = { value: -1.0 };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, mat.userData);
     shader.vertexShader = shader.vertexShader
@@ -1156,6 +1159,7 @@ uniform float uSeasonAutumn;
 uniform float uSeasonWinter;
 uniform float uFrostRim;
 uniform float uFreeze;
+uniform float uMossOverride;
 varying float vEdgeAO;
 varying float vWaterProx;
 varying float vGrassProx;
@@ -1181,7 +1185,7 @@ float pvFbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<3;i++){v+=a*pvN(p);p=p*2.17+
         baseStone = mix(baseStone, vec3(0.72, 0.65, 0.56), upTop * (0.18 + uSeasonAutumn * 0.12));
 
         // 1) Grass-edge proximity: fresh greenish moss in Spring/Summer, warm ochre dust in Autumn!
-        float grassMoss = clamp((uSeasonSpring * 0.85 + uSeasonSummer * 0.70) * (0.55 + vGrassProx * 0.72) * (0.72 + uRainWetness * 0.35), 0.0, 0.92);
+        float grassMoss = (uMossOverride >= 0.0) ? uMossOverride : clamp((uSeasonSpring * 0.85 + uSeasonSummer * 0.70) * (0.55 + vGrassProx * 0.72) * (0.72 + uRainWetness * 0.35), 0.0, 0.92);
         float mossPatch = smoothstep(0.30, 0.78, grain + vGrassProx * 0.25) * clamp(edgeCrev + vGrassProx * 0.28, 0.0, 1.0);
         baseStone = mix(baseStone, vec3(0.28, 0.46, 0.20), mossPatch * grassMoss * 0.72);
         baseStone = mix(baseStone, vec3(0.58, 0.46, 0.34), (edgeCrev + vGrassProx * 0.30) * uSeasonAutumn * 0.36);
@@ -3223,21 +3227,70 @@ export function createItemsOnIslandSec03({
       } else if (key === 'roots') hangingRoots.visible = v;
       else if (key === 'turf') { innerTurf.visible = v; outerTurf.visible = v; }
     },
-    applyAdminOverrides({ stoneRoughness = null, iceFreeze = null, flowSpeed = null } = {}) {
+    applyAdminOverrides({
+      stoneRoughness = null,
+      stoneSnow = null,
+      stoneWet = null,
+      stoneMoss = null,
+      stoneFrost = null,
+      iceFreeze = null,
+      snowOnIce = null,
+      flowSpeed = null,
+      foamBoost = null,
+      mistOpacity = null,
+      turbidity = null,
+    } = {}) {
       if (stoneRoughness !== null && Number.isFinite(stoneRoughness)) {
         paverMat.roughness = THREE.MathUtils.clamp(stoneRoughness, 0.25, 0.96);
         boulderMat.roughness = THREE.MathUtils.clamp(stoneRoughness + 0.04, 0.25, 0.96);
+      }
+      if (stoneSnow !== null && Number.isFinite(stoneSnow)) {
+        const sn = THREE.MathUtils.clamp(stoneSnow, 0, 1);
+        for (const sm of [paverMat, boulderMat]) if (sm.userData.uSnowCover) sm.userData.uSnowCover.value = sn;
+      }
+      if (stoneWet !== null && Number.isFinite(stoneWet)) {
+        const wt = THREE.MathUtils.clamp(stoneWet, 0, 1);
+        for (const sm of [paverMat, boulderMat]) if (sm.userData.uRainWetness) sm.userData.uRainWetness.value = wt;
+      }
+      for (const sm of [paverMat, boulderMat]) {
+        if (sm.userData.uMossOverride) {
+          sm.userData.uMossOverride.value = (stoneMoss !== null && Number.isFinite(stoneMoss))
+            ? THREE.MathUtils.clamp(stoneMoss, 0, 1)
+            : -1.0;
+        }
+      }
+      if (stoneFrost !== null && Number.isFinite(stoneFrost)) {
+        const fr = THREE.MathUtils.clamp(stoneFrost, 0, 1);
+        for (const sm of [paverMat, boulderMat]) if (sm.userData.uFrostRim) sm.userData.uFrostRim.value = fr;
       }
       if (iceFreeze !== null && Number.isFinite(iceFreeze)) {
         const f = THREE.MathUtils.clamp(iceFreeze, 0, 1);
         streamFreezeLevel = f;
         if (reflectiveWater) reflectiveWater.visible = f < 0.82;
+        if (reflectiveWater?.material?.uniforms?.alpha) {
+          reflectiveWater.material.uniforms.alpha.value = Math.max(0.0, 0.92 * (1.0 - f * 1.1));
+        }
         for (const wm of [streamMat, cascadeMat, veilMat]) wm.uniforms.uFreeze.value = f;
         if (paverMat.userData.uFreeze) paverMat.userData.uFreeze.value = f;
         if (boulderMat.userData.uFreeze) boulderMat.userData.uFreeze.value = f;
       }
+      if (snowOnIce !== null && Number.isFinite(snowOnIce)) {
+        const soi = THREE.MathUtils.clamp(snowOnIce, 0, 1);
+        for (const wm of [streamMat, cascadeMat, veilMat]) wm.uniforms.uSnowOnIce.value = soi;
+      }
       if (flowSpeed !== null && Number.isFinite(flowSpeed)) {
         waterFlowMul = THREE.MathUtils.clamp(flowSpeed, 0, 3.0);
+      }
+      if (foamBoost !== null && Number.isFinite(foamBoost)) {
+        const fb = THREE.MathUtils.clamp(foamBoost, 0, 1.5);
+        for (const wm of [streamMat, cascadeMat, veilMat]) wm.uniforms.uFoamBoost.value = fb;
+      }
+      if (mistOpacity !== null && Number.isFinite(mistOpacity)) {
+        mistBaseOpacity = THREE.MathUtils.clamp(mistOpacity, 0, 1.0);
+      }
+      if (turbidity !== null && Number.isFinite(turbidity)) {
+        const tb = THREE.MathUtils.clamp(turbidity, 0, 1.0);
+        for (const wm of [streamMat, cascadeMat, veilMat]) wm.uniforms.uTurbidity.value = tb;
       }
     },
     dispose() {

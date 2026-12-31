@@ -280,6 +280,7 @@ function patchBarkMaterial(mat, key) {
   mat.userData.uSeasonWinter = { value: 0 };
   mat.userData.uFrostRim = { value: 0 };
   mat.userData.uFreeze = { value: 0 };
+  mat.userData.uMossOverride = { value: -1.0 };
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, mat.userData);
@@ -305,6 +306,7 @@ uniform float uSeasonAutumn;
 uniform float uSeasonWinter;
 uniform float uFrostRim;
 uniform float uFreeze;
+uniform float uMossOverride;
 varying vec3 vBarkWorldN;
 varying vec3 vBarkLocalP;
 varying vec3 vBarkWorldP;
@@ -322,7 +324,7 @@ float bkFbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<3;i++){v+=a*bkN(p);p=p*2.13+
         float limbFork = smoothstep(0.32, 0.82, vBarkWorldN.y) * smoothstep(1.1, 2.8, vBarkLocalP.y);
 
         // Spring & Summer: damp olive-emerald moss on lower roots & shaded upper limb forks + pale lichen!
-        float mossSeason = clamp(uSeasonSpring * 0.85 + uSeasonSummer * 0.62, 0.0, 1.0);
+        float mossSeason = (uMossOverride >= 0.0) ? uMossOverride : clamp(uSeasonSpring * 0.85 + uSeasonSummer * 0.62, 0.0, 1.0);
         if (mossSeason > 0.005) {
           float mossNoise = smoothstep(0.40, 0.76, bkMacro + bkFurrow * 0.20);
           float mossMask = clamp((rootZone * 0.90 + limbFork * 0.58) * mossNoise * (0.72 + uRainWetness * 0.45), 0.0, 0.88);
@@ -419,6 +421,7 @@ function createMapleFoliageMaterial(map, alphaTest, flutterAmp, groupPhase, grou
       varying float vInstSeed;
       varying float vLocalX;
       varying float vLocalY;
+      varying vec3 vCrownRel;
       void main() {
         vUv = uv;
         vInstSeed = aInstSeed;
@@ -430,6 +433,7 @@ function createMapleFoliageMaterial(map, alphaTest, flutterAmp, groupPhase, grou
         vec3 instPos = instanceMatrix[3].xyz;
         vLocalX = instPos.x;
         vLocalY = instPos.y;
+        vCrownRel = normalize(instPos - vec3(0.0, 3.35, 0.0) + vec3(0.0, 0.001, 0.0));
         vLobeCenter = aLobeCenter;
         vLobeNormal = normalize(instPos - aLobeCenter + vec3(0.0, 0.001, 0.0));
         vLobeRadial = aLobeRadial;
@@ -481,6 +485,14 @@ function createMapleFoliageMaterial(map, alphaTest, flutterAmp, groupPhase, grou
       varying float vInstSeed;
       varying float vLocalX;
       varying float vLocalY;
+      varying vec3 vCrownRel;
+
+      // 3-stop sun-direction chromatic ramp (cool shadow -> rich mid -> warm sunlit crest)
+      vec3 crownRamp(vec3 cShadow, vec3 cMid, vec3 cLit, float t) {
+        vec3 m = mix(cShadow, cMid, smoothstep(0.06, 0.54, t));
+        return mix(m, cLit, smoothstep(0.46, 0.94, t));
+      }
+
       void main() {
         // Coherent botanical lobe-and-exposure wave (NO random salt-and-pepper confetti!)
         float crownH = clamp((vLocalY - 1.9) / 3.1, 0.0, 1.0);
@@ -514,27 +526,86 @@ function createMapleFoliageMaterial(map, alphaTest, flutterAmp, groupPhase, grou
         // Inter-leaf ambient occlusion for crisp billowing 3D depth
         float deepAO = 0.42 + 0.58 * pow(clamp(vLobeRadial, 0.0, 1.0), 1.25);
 
-        // Exact approved Autumn blazing gold-to-crimson crown
+        // Whole-crown sun-direction gradient (mirrors Autumn's bold sculptural contrast across ALL seasons!)
         float sunMix = clamp(lobeSun * 0.55 + localSun * 0.25 + topLift * 0.20, 0.0, 1.0);
+        float crownSunDot = clamp(dot(normalize(vCrownRel), sunDir) * 0.5 + 0.5, 0.0, 1.0);
+        float seasonSunT = clamp(crownSunDot * 0.52 + lobeSun * 0.26 + localSun * 0.12 + topLift * 0.10, 0.0, 1.0);
+        // Subtle warm/cool sunlight color shift (golden sunset vs crisp noon!)
+        vec3 sunWarm = mix(vec3(1.0), clamp(uSunColor * 1.08, vec3(0.75), vec3(1.24)), 0.34 * (1.0 - uNightFactor));
+        vec3 coolShadowMul = mix(vec3(0.74, 0.86, 1.04), vec3(1.0), smoothstep(0.10, 0.58, seasonSunT));
+
+        // Exact approved Autumn blazing gold-to-crimson crown (100% preserved!)
         vec3 litTint = mix(vec3(0.70, 0.50, 0.52), vec3(1.16, 1.06, 0.94), smoothstep(0.14, 0.88, sunMix));
         vec3 autumnCol = tex.rgb * vColor * litTint * deepAO * 1.18;
 
-        // Fiery ruby-amber subsurface translucency (scaled cleanly by autumn presence!)
-        float backTrans = pow(max(0.0, dot(viewDir, -sunDir)), 2.8) * smoothstep(0.58, 1.0, vLobeRadial);
+        // Shared backlit subsurface translucency mask (thin sunlit outer leaf rims glow vividly!)
+        float backTrans = pow(max(0.0, dot(viewDir, -sunDir)), 2.6) * smoothstep(0.50, 1.0, vLobeRadial);
         vec3 transTint = mix(vec3(0.95, 0.16, 0.04), vec3(1.0, 0.62, 0.18), clamp((-vLocalX + 1.5) / 4.5, 0.0, 1.0));
         autumnCol += transTint * backTrans * 0.26 * clamp(uSeasonAutumn, 0.0, 1.0);
 
-        // Harmonious botanical palettes for every stage of the 12-month cycle (ZERO clipped white leaves!)
-        vec3 spLime = tex.rgb * mix(vec3(0.10, 0.34, 0.06), vec3(0.48, 0.78, 0.18), smoothstep(0.10, 0.88, sunMix)) * deepAO * 1.08;
-        float tipBlos = smoothstep(0.76, 0.98, vLobeRadial) * smoothstep(0.48, 0.92, crownH * 0.6 + lobeId * 0.4);
-        // Soft natural blush-rose blossoms (never clips white under ACESFilmic at Noon!)
-        vec3 spBlos = tex.rgb * mix(vec3(0.56, 0.24, 0.34), vec3(0.84, 0.48, 0.60), smoothstep(0.15, 0.85, sunMix)) * deepAO * 1.02;
-        vec3 spCol = mix(spLime, spBlos, tipBlos * 0.52 * smoothstep(0.25, 0.85, uSeasonSpring));
-        vec3 suCol = tex.rgb * mix(vec3(0.05, 0.20, 0.04), vec3(0.22, 0.56, 0.10), smoothstep(0.14, 0.90, sunMix)) * deepAO * 1.10;
-        vec3 oliveMid = tex.rgb * mix(vec3(0.24, 0.34, 0.05), vec3(0.62, 0.60, 0.12), smoothstep(0.12, 0.88, sunMix)) * deepAO * 1.12;
-        vec3 goldMid = tex.rgb * mix(vec3(0.54, 0.32, 0.05), vec3(0.92, 0.68, 0.16), smoothstep(0.12, 0.88, sunMix)) * deepAO * 1.12;
-        vec3 russetLate = tex.rgb * mix(vec3(0.26, 0.09, 0.04), vec3(0.58, 0.22, 0.09), smoothstep(0.15, 0.85, sunMix)) * deepAO * 1.06;
-        vec3 bronzeBud = tex.rgb * mix(vec3(0.32, 0.22, 0.09), vec3(0.52, 0.46, 0.14), smoothstep(0.15, 0.85, sunMix)) * deepAO * 1.06;
+        // Rich directional 3-stop shading palettes for ALL non-autumn seasons wrt sun direction:
+        //   Shadow side shifts cool & deep (forest teal/pine/plum/umber)
+        //   Sunlit side shifts warm & luminous (chartreuse/yellow-green/peach-blush/bronze-gold)
+        float sDeepAO = 0.28 + 0.72 * pow(clamp(vLobeRadial, 0.0, 1.0), 1.38);
+
+        vec3 spLimeBase = crownRamp(
+          vec3(0.024, 0.125, 0.068),   // deep cool jade-teal shadow
+          vec3(0.18, 0.54, 0.095),     // vivid fresh spring green mid
+          vec3(0.72, 0.92, 0.18),      // bright sunlit yellow-chartreuse crest!
+          seasonSunT
+        );
+        vec3 spLime = tex.rgb * spLimeBase * coolShadowMul * sunWarm * sDeepAO * 1.24
+                    + vec3(0.74, 0.96, 0.20) * backTrans * 0.30;
+
+        float tipBlosRaw = smoothstep(0.76, 0.96, vLobeRadial) * smoothstep(0.50, 0.88, crownH * 0.6 + lobeId * 0.4);
+        // Crisp petal cluster transition avoids muddy green+pink olive-brown blending!
+        float tipBlos = smoothstep(0.28, 0.72, tipBlosRaw);
+        vec3 spBlosBase = crownRamp(
+          vec3(0.38, 0.12, 0.24),      // cool plum-rose shadow
+          vec3(0.72, 0.32, 0.46),      // crisp cherry-rose mid
+          vec3(0.96, 0.62, 0.68),      // warm sunlit peach-blush crest (no white blowout)
+          seasonSunT
+        );
+        vec3 spBlos = tex.rgb * spBlosBase * coolShadowMul * sunWarm * sDeepAO * 1.12
+                    + vec3(0.98, 0.54, 0.62) * backTrans * 0.24;
+        vec3 spCol = mix(spLime, spBlos, tipBlos * 0.78 * smoothstep(0.25, 0.85, uSeasonSpring));
+
+        vec3 suBase = crownRamp(
+          vec3(0.012, 0.088, 0.048),   // deep cool pine/blue-green shadow
+          vec3(0.095, 0.36, 0.068),    // rich botanical emerald mid
+          vec3(0.52, 0.82, 0.13),      // sunlit warm lime-gold crest!
+          seasonSunT
+        );
+        vec3 suCol = tex.rgb * suBase * coolShadowMul * sunWarm * sDeepAO * 1.26
+                   + vec3(0.58, 0.90, 0.16) * backTrans * 0.32;
+
+        vec3 oliveMid = tex.rgb * crownRamp(
+          vec3(0.10, 0.18, 0.045),
+          vec3(0.42, 0.48, 0.09),
+          vec3(0.84, 0.76, 0.18),
+          seasonSunT
+        ) * coolShadowMul * sunWarm * sDeepAO * 1.16 + vec3(0.82, 0.78, 0.18) * backTrans * 0.24;
+
+        vec3 goldMid = tex.rgb * crownRamp(
+          vec3(0.28, 0.14, 0.035),
+          vec3(0.72, 0.46, 0.08),
+          vec3(0.98, 0.80, 0.22),
+          seasonSunT
+        ) * coolShadowMul * sunWarm * sDeepAO * 1.16 + vec3(1.0, 0.74, 0.20) * backTrans * 0.26;
+
+        vec3 russetLate = tex.rgb * crownRamp(
+          vec3(0.13, 0.045, 0.035),
+          vec3(0.40, 0.14, 0.06),
+          vec3(0.78, 0.36, 0.12),
+          seasonSunT
+        ) * coolShadowMul * sunWarm * sDeepAO * 1.12 + vec3(0.86, 0.32, 0.08) * backTrans * 0.18;
+
+        vec3 bronzeBud = tex.rgb * crownRamp(
+          vec3(0.16, 0.12, 0.06),
+          vec3(0.38, 0.30, 0.10),
+          vec3(0.74, 0.66, 0.18),
+          seasonSunT
+        ) * coolShadowMul * sunWarm * sDeepAO * 1.12 + vec3(0.78, 0.72, 0.20) * backTrans * 0.20;
 
         vec3 col = autumnCol;
         if (uSeasonSpring > 0.005 && uSeasonSummer > 0.005) {
@@ -1223,6 +1294,29 @@ export function createAutumnMapleSec02({
     setWinterShedOverride(val) {
       if (val === null || val === undefined) return;
       for (const m of foliageMats) m.uniforms.uWinterShed.value = THREE.MathUtils.clamp(Number(val), 0, 1);
+    },
+    setAdminTreeOverrides({ winterShed = null, canopySnow = null, barkSnow = null, barkMoss = null, barkWet = null } = {}) {
+      if (winterShed !== null && Number.isFinite(winterShed)) {
+        const ws = THREE.MathUtils.clamp(Number(winterShed), 0, 1);
+        for (const m of foliageMats) m.uniforms.uWinterShed.value = ws;
+      }
+      if (canopySnow !== null && Number.isFinite(canopySnow)) {
+        const cs = THREE.MathUtils.clamp(Number(canopySnow), 0, 1);
+        for (const m of foliageMats) m.uniforms.uSnowCover.value = cs;
+      }
+      if (barkSnow !== null && Number.isFinite(barkSnow) && barkMat.userData.uSnowCover) {
+        barkMat.userData.uSnowCover.value = THREE.MathUtils.clamp(Number(barkSnow), 0, 1);
+      }
+      if (barkMat.userData.uMossOverride) {
+        barkMat.userData.uMossOverride.value = (barkMoss !== null && Number.isFinite(barkMoss))
+          ? THREE.MathUtils.clamp(Number(barkMoss), 0, 1)
+          : -1.0;
+      }
+      if (barkWet !== null && Number.isFinite(barkWet) && barkMat.userData.uRainWetness) {
+        const bw = THREE.MathUtils.clamp(Number(barkWet), 0, 1);
+        barkMat.userData.uRainWetness.value = bw;
+        barkMat.roughness = Math.max(0.36, 0.90 - bw * 0.48);
+      }
     },
     update(elapsed, dt = 0.016, windState = null) {
       for (const m of foliageMats) m.uniforms.uTime.value = elapsed;

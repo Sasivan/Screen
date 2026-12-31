@@ -35,6 +35,9 @@ export function createSkyboxAndClouds() {
       uSeasonWinter: { value: 0.0 },
       uShowClouds: { value: 1.0 },
       uCloudDrift: { value: new THREE.Vector2(0, 0) },
+      uCovShiftManual: { value: 0.0 },
+      uEdgeSoft: { value: 0.14 },
+      uCloudBright: { value: 1.0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -64,6 +67,9 @@ export function createSkyboxAndClouds() {
       uniform float uSeasonWinter;
       uniform float uShowClouds;
       uniform vec2 uCloudDrift;
+      uniform float uCovShiftManual;
+      uniform float uEdgeSoft;
+      uniform float uCloudBright;
       varying vec3 vWorldDir;
 
       float hash31(vec3 p) {
@@ -155,7 +161,7 @@ export function createSkyboxAndClouds() {
         float weather = weatherA * 0.68 + weatherB * 0.32;
 
         // Season-reactive cloud coverage (Spring airy, Summer scattered, Autumn crisp, Winter fuller)
-        float covShift = uSeasonWinter * 0.08 + uOvercast * 0.16 + uSeasonSummer * 0.03 - uSeasonSpring * 0.02;
+        float covShift = uSeasonWinter * 0.08 + uOvercast * 0.16 + uSeasonSummer * 0.03 - uSeasonSpring * 0.02 + uCovShiftManual;
         float altWeight = smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.58, 0.90, h));
         float env = smoothstep(0.39 - covShift, 0.62 - covShift * 0.5, weather) * altWeight;
         return puffShape * env * 1.72;
@@ -264,7 +270,7 @@ export function createSkyboxAndClouds() {
         // 3) Smaller Scattered Soft-Cotton Cumulus Clouds lit by Sun/Moon & Season!
         if (h > -0.02 && uShowClouds > 0.01) {
           float d = cloudField(dir, h, uTime);
-          float alpha = smoothstep(0.28, 0.42, d) * 0.88;
+          float alpha = smoothstep(0.28, 0.28 + max(0.02, uEdgeSoft), d) * 0.88;
           if (alpha > 0.004) {
             vec3 lightDir = normalize(mix(sunDir, moonDir, uNightFactor));
             float sStep1 = cloudField(normalize(dir + lightDir * 0.020), h + lightDir.y * 0.020, uTime);
@@ -304,7 +310,7 @@ export function createSkyboxAndClouds() {
             cloudCol += mix(vec3(1.0), uSunColor, 0.35) * silverShine * mix(1.0, 0.30 + 0.55 * uMoonLux, uNightFactor);
 
             float horFade = smoothstep(-0.02, 0.08, h);
-            sky = mix(sky, clamp(cloudCol, 0.0, 1.0), alpha * horFade);
+            sky = mix(sky, clamp(cloudCol * uCloudBright, 0.0, 1.0), alpha * horFade);
           }
         }
 
@@ -342,6 +348,12 @@ export function createSkyboxAndClouds() {
 
   group.userData.setCloudsVisible = (on) => {
     skyMat.uniforms.uShowClouds.value = on ? 1.0 : 0.0;
+  };
+
+  group.userData.setAdminParams = ({ covShift, edgeSoft, brightness } = {}) => {
+    if (covShift !== undefined && Number.isFinite(covShift)) skyMat.uniforms.uCovShiftManual.value = covShift;
+    if (edgeSoft !== undefined && Number.isFinite(edgeSoft)) skyMat.uniforms.uEdgeSoft.value = Math.max(0.02, edgeSoft);
+    if (brightness !== undefined && Number.isFinite(brightness)) skyMat.uniforms.uCloudBright.value = Math.max(0.2, brightness);
   };
 
   group.userData.setSeason = (s) => {

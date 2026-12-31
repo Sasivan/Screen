@@ -275,6 +275,81 @@ const orbitCanvas = document.querySelector("#sun-orbit-canvas");
 const orbitCtx = orbitCanvas?.getContext("2d");
 
 const cloudDriftVec = new THREE.Vector2(0, 0);
+const oceanDriftVec = new THREE.Vector2(0, 0);
+
+const adminState = {
+  // Sky & Upper Clouds (5 sliders)
+  skyCloudsVisible: true,
+  cloudSpeed: 1.0,
+  skyCovShift: 0.0,
+  skyEdgeSoft: 0.14,
+  skyBrightness: 1.0,
+  overcastAuto: true,
+  overcastVal: 0.0,
+  // Cloud Ocean (5 sliders)
+  oceanVisible: true,
+  oceanQuality: "high",
+  oceanSpeed: 1.0,
+  oceanDensity: 1.0,
+  oceanTop: -78,
+  oceanDist: 1.0,
+  oceanOvercastAuto: true,
+  oceanOvercastVal: 0.0,
+  // Tree & Bark (5 sliders)
+  woodVisible: true,
+  canopyVisible: true,
+  shedAuto: true,
+  shedVal: 0.0,
+  treeAuto: true,
+  canopySnowVal: 0.0,
+  barkSnowVal: 0.0,
+  barkMossVal: 0.0,
+  barkWetVal: 0.0,
+  // Rocks & Pathway (5 sliders)
+  stoneRoughAuto: true,
+  stoneRoughVal: 0.78,
+  stoneSnowVal: 0.0,
+  stoneWetVal: 0.0,
+  stoneMossVal: 0.0,
+  stoneFrostVal: 0.0,
+  // Water & Ice (6 sliders)
+  waterVisible: true,
+  mistVisible: true,
+  iceAuto: true,
+  iceVal: 0.0,
+  snowOnIceAuto: true,
+  snowOnIceVal: 0.0,
+  flowAuto: true,
+  flowVal: 1.0,
+  foamAuto: true,
+  foamVal: 0.0,
+  mistOpAuto: true,
+  mistOpVal: 0.56,
+  turbAuto: true,
+  turbVal: 0.0,
+  // Shadows (5 sliders)
+  canopyShad: true,
+  driftShad: true,
+  shadAuto: true,
+  shadInt: 0.88,
+  shadRad: 2.1,
+  shadBias: -0.00055,
+  shadNBias: 0.09,
+  shadFrustum: 84,
+  // Celestial / Season / Weather / Wind extra dev sliders
+  moonLuxScale: 1.0,
+  windGustWeight: 1.0,
+  seasonSnowBase: 1.0,
+  seasonLeafAuto: true,
+  seasonLeafVal: 1.0,
+  wxSnowAuto: true,
+  wxSnowVal: 0.0,
+  wxWetAuto: true,
+  wxWetVal: 0.0,
+  wxFogAuto: true,
+  wxFogVal: 0.002,
+  vis: { pathway: true, boulders: true, pebbles: true, island: true, turf: true, roots: true },
+};
 
 const azInput = document.querySelector("#sun-azimuth");
 const elInput = document.querySelector("#sun-elevation");
@@ -544,13 +619,20 @@ function applySunState(next = {}, syncInputs = true) {
   // Completely disable flat white/blue scene FogExp2 washout over the floating island!
   // (Legacy classic_scene keeps its original atmospheric fog; island uses mist + sky haze separately.)
   const fogScale = sceneMode === "classic_scene" ? 1.0 : 0.0;
-  const combinedFogDensity = (dn.fogEnabled ? dn.fogDensity + wx.fogAdd : wx.fogAdd) * fogScale;
+  const rawFogDens = !adminState.wxFogAuto
+    ? adminState.wxFogVal
+    : (dn.fogEnabled ? dn.fogDensity + wx.fogAdd : wx.fogAdd);
+  const combinedFogDensity = rawFogDens * fogScale;
+
+  const effPhysics = adminState.moonLuxScale !== 1.0
+    ? { ...physics, moonLuxFactor: THREE.MathUtils.clamp(physics.moonLuxFactor * adminState.moonLuxScale, 0, 2.0) }
+    : physics;
 
   const { sunDirVec, sunColorObj, activeDirVec, elevNorm } = lighting.applySun({
     ...sunState,
     intensity: effectiveIntensity,
     warmth: effectiveWarmth,
-    physics,
+    physics: effPhysics,
     fogColor: tmpEnvFogColor,
     fogDensity: combinedFogDensity,
     overcast: wx.overcast,
@@ -559,22 +641,24 @@ function applySunState(next = {}, syncInputs = true) {
     qualityMgr.setShadowsAllowed(sunState.shadows);
   }
   enhancedMats?.updateFoliageWarmth(elevNorm);
-  const sunTint = physics.nightFactor > 0.5
+  const sunTint = effPhysics.nightFactor > 0.5
     ? lighting.sunLight.color.clone().lerp(new THREE.Color("#9EC0F5"), 0.65)
     : lighting.sunLight.color;
-  classicTrunk.userData.setSun?.(activeDirVec, sunTint, physics.nightFactor, physics.moonLuxFactor);
-  classicCanopy.userData.setSun?.(activeDirVec, sunTint, elevNorm, physics.nightFactor, physics.moonLuxFactor);
-  sec02Tree.setSun(activeDirVec, sunTint, physics.nightFactor, physics.moonLuxFactor);
-  sec03Items.setSun(sunTint, physics.nightFactor, activeDirVec);
-  sky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
-  sky.userData.setOvercast?.(wx.overcast);
-  classicSky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
-  classicSky.userData.setOvercast?.(wx.overcast);
-  cloudOceanSky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
-  cloudOceanSky.userData.setOvercast?.(wx.overcast);
-  celestial.update(camera, physics, sunColorObj);
-  fallingLeaves.setSun?.(activeDirVec, physics.nightFactor, physics.moonLuxFactor);
-  leafSystem.setLighting(activeDirVec, physics.nightFactor, physics.moonLuxFactor);
+  classicTrunk.userData.setSun?.(activeDirVec, sunTint, effPhysics.nightFactor, effPhysics.moonLuxFactor);
+  classicCanopy.userData.setSun?.(activeDirVec, sunTint, elevNorm, effPhysics.nightFactor, effPhysics.moonLuxFactor);
+  sec02Tree.setSun(activeDirVec, sunTint, effPhysics.nightFactor, effPhysics.moonLuxFactor);
+  sec03Items.setSun(sunTint, effPhysics.nightFactor, activeDirVec);
+  const skyOv = !adminState.overcastAuto ? adminState.overcastVal : wx.overcast;
+  const oceanOv = !adminState.oceanOvercastAuto ? adminState.oceanOvercastVal : wx.overcast;
+  sky.userData.setCelestial?.(effPhysics, sunColorObj, dn.rayStrength * (1 - skyOv * 0.85));
+  sky.userData.setOvercast?.(skyOv);
+  classicSky.userData.setCelestial?.(effPhysics, sunColorObj, dn.rayStrength * (1 - skyOv * 0.85));
+  classicSky.userData.setOvercast?.(skyOv);
+  cloudOceanSky.userData.setCelestial?.(effPhysics, sunColorObj, dn.rayStrength * (1 - oceanOv * 0.85));
+  cloudOceanSky.userData.setOvercast?.(oceanOv);
+  celestial.update(camera, effPhysics, sunColorObj);
+  fallingLeaves.setSun?.(activeDirVec, effPhysics.nightFactor, effPhysics.moonLuxFactor);
+  leafSystem.setLighting(activeDirVec, effPhysics.nightFactor, effPhysics.moonLuxFactor);
 
   if (timeBadge) timeBadge.textContent = dn.timeLabel;
   if (timeVal) timeVal.textContent = `${dn.timeLabel} · ${dn.periodLabel}`;
@@ -940,7 +1024,6 @@ function setDockOpen(open) {
 
 function setPanelOpen(open) {
   setDockOpen(open);
-  if (open) setSection(sunPanel, sunToggle, true);
 }
 
 dockToggle?.addEventListener("click", () => setDockOpen(Boolean(dockBody?.hidden)));
@@ -1108,14 +1191,17 @@ function applySeasonAndWeather() {
     twilightFactor: phys.twilightFactor,
     windStrength: windNow.effectiveStrength,
   });
-  const snowAmt = env.snowPack;
-  const terrainSnow = env.soil.snowCover;
-  const rockSnow = env.rock.snowCover;
-  const branchSnow = env.bark.snowCover;
-  const soilWet = env.soil.wetness;
-  const rockWet = env.rock.wetness;
-  const barkWet = env.bark.wetness;
-  const grassWet = env.grass.moisture;
+  const sSnowScale = adminState.seasonSnowBase ?? 1.0;
+  const wxSnowMan = !adminState.wxSnowAuto ? adminState.wxSnowVal : null;
+  const wxWetMan = !adminState.wxWetAuto ? adminState.wxWetVal : null;
+  const snowAmt = wxSnowMan !== null ? wxSnowMan : THREE.MathUtils.clamp(env.snowPack * sSnowScale, 0, 1);
+  const terrainSnow = wxSnowMan !== null ? wxSnowMan : THREE.MathUtils.clamp(env.soil.snowCover * sSnowScale, 0, 1);
+  const rockSnow = wxSnowMan !== null ? wxSnowMan : THREE.MathUtils.clamp(env.rock.snowCover * sSnowScale, 0, 1);
+  const branchSnow = wxSnowMan !== null ? wxSnowMan : THREE.MathUtils.clamp(env.bark.snowCover * sSnowScale, 0, 1);
+  const soilWet = wxWetMan !== null ? wxWetMan : env.soil.wetness;
+  const rockWet = wxWetMan !== null ? wxWetMan : env.rock.wetness;
+  const barkWet = wxWetMan !== null ? wxWetMan : env.bark.wetness;
+  const grassWet = wxWetMan !== null ? wxWetMan : env.grass.moisture;
   const mossMix = env.moss.lushness;
 
   // Canopy (100% clean bare shedding -> ~22% sheltered winter snow-catching leaves, independent canopy film!)
@@ -1205,9 +1291,14 @@ function applySeasonAndWeather() {
   }
 
   // Feed leaf rate multiplier cleanly into LeafParticleSystem (never force-enables if user turned Leaves OFF!)
+  const sLeafRate = !adminState.seasonLeafAuto
+    ? adminState.seasonLeafVal
+    : THREE.MathUtils.clamp(s.leafRateMul * w.leafBoost, 0, 2.5);
   leafSystem.setParams({
-    spawnRate: THREE.MathUtils.clamp(s.leafRateMul * w.leafBoost, 0, 2.5),
+    spawnRate: THREE.MathUtils.clamp(sLeafRate, 0, 2.5),
   });
+
+  if (typeof applyAllAdminOverrides === "function") applyAllAdminOverrides();
 
   if (seasonBadge) seasonBadge.textContent = s.transitionPct > 0 ? `${s.transitionPct}%` : s.label;
   if (weatherBadge) weatherBadge.textContent = w.label;
@@ -1347,6 +1438,12 @@ function syncLiveCycleBar() {
     if (simDateSlider && document.activeElement !== simDateSlider) {
       simDateSlider.value = String(dInt);
     }
+    const cBadge = document.querySelector("#cycle-badge");
+    if (cBadge) cBadge.textContent = mo;
+    const sDayIn = document.querySelector("#s-year-day");
+    const sDayTx = document.querySelector("#s-day-val");
+    if (sDayIn && document.activeElement !== sDayIn) sDayIn.value = String(dInt);
+    if (sDayTx) sDayTx.textContent = mo;
     if (yearDialCanvas) yearDialCanvas.setAttribute("aria-valuenow", String(dInt));
     if (simDateVal) simDateVal.textContent = mo;
   }
@@ -2246,7 +2343,7 @@ async function initializeScene({ glbUrlOverride, presetUrlOverride } = {}) {
 }
 
 // Also skip applySunState shadow churn inside initializeScene before GLB loads
-const initialDockOpen = window.innerWidth >= 900;
+const initialDockOpen = false;
 setPanelOpen(initialDockOpen);
 
 const panelPinBtn = document.querySelector("#panel-pin");
@@ -2254,29 +2351,45 @@ const panelResizeHandle = document.querySelector("#panel-resize-handle");
 const resetAllBtn = document.querySelector("#reset-all-btn");
 let panelPinned = false;
 let dockWidth = 296;
-const adminState = {
-  skyCloudsVisible: true,
-  cloudSpeed: 1.0,
-  overcastAuto: true,
-  overcastVal: 0.0,
-  oceanVisible: true,
-  oceanQuality: "high",
-  woodVisible: true,
-  canopyVisible: true,
-  shedAuto: true,
-  shedVal: 0.0,
-  stoneRoughAuto: true,
-  stoneRoughVal: 0.78,
-  waterVisible: true,
-  mistVisible: true,
-  iceAuto: true,
-  iceVal: 0.0,
-  flowAuto: true,
-  flowVal: 1.0,
-  canopyShad: true,
-  driftShad: true,
-  vis: { pathway: true, boulders: true, pebbles: true, island: true, turf: true, roots: true },
-};
+function applyAllAdminOverrides() {
+  classicSky.userData.setAdminParams?.({
+    covShift: adminState.skyCovShift,
+    edgeSoft: adminState.skyEdgeSoft,
+    brightness: adminState.skyBrightness,
+  });
+  cloudOceanSky.userData.setAdminParams?.({
+    densityMul: adminState.oceanDensity,
+    cloudTop: adminState.oceanTop,
+    distScale: adminState.oceanDist,
+  });
+  sec02Tree.setAdminTreeOverrides?.({
+    winterShed: adminState.shedAuto ? null : adminState.shedVal,
+    canopySnow: adminState.treeAuto ? null : adminState.canopySnowVal,
+    barkSnow: adminState.treeAuto ? null : adminState.barkSnowVal,
+    barkMoss: adminState.treeAuto ? null : adminState.barkMossVal,
+    barkWet: adminState.treeAuto ? null : adminState.barkWetVal,
+  });
+  sec03Items.applyAdminOverrides?.({
+    stoneRoughness: adminState.stoneRoughAuto ? null : adminState.stoneRoughVal,
+    stoneSnow: adminState.stoneRoughAuto ? null : adminState.stoneSnowVal,
+    stoneWet: adminState.stoneRoughAuto ? null : adminState.stoneWetVal,
+    stoneMoss: adminState.stoneRoughAuto ? null : adminState.stoneMossVal,
+    stoneFrost: adminState.stoneRoughAuto ? null : adminState.stoneFrostVal,
+    iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
+    snowOnIce: adminState.snowOnIceAuto ? null : adminState.snowOnIceVal,
+    flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
+    foamBoost: adminState.foamAuto ? null : adminState.foamVal,
+    mistOpacity: adminState.mistOpAuto ? null : adminState.mistOpVal,
+    turbidity: adminState.turbAuto ? null : adminState.turbVal,
+  });
+  lighting.setShadowOverrides?.({
+    intensity: adminState.shadAuto ? null : adminState.shadInt,
+    radius: adminState.shadAuto ? null : adminState.shadRad,
+    bias: adminState.shadAuto ? null : adminState.shadBias,
+    normalBias: adminState.shadAuto ? null : adminState.shadNBias,
+    frustumSize: adminState.shadAuto ? null : adminState.shadFrustum,
+  });
+}
 
 function applyDockLayout() {
   document.documentElement.style.setProperty("--dock-w", `${dockWidth}px`);
@@ -2365,19 +2478,13 @@ function animate(now) {
   const cloudFlow = cloudMult * Math.max(0.18, wCtrlNow.rawStrength) * (adminState.cloudSpeed ?? 1.0);
   cloudDriftVec.x += wState.uWindDir.value.x * cloudFlow * dt * 0.48;
   cloudDriftVec.y += wState.uWindDir.value.y * cloudFlow * dt * 0.48;
+  const oceanFlow = cloudMult * Math.max(0.18, wCtrlNow.rawStrength) * (adminState.oceanSpeed ?? 1.0);
+  oceanDriftVec.x += wState.uWindDir.value.x * oceanFlow * dt * 0.48;
+  oceanDriftVec.y += wState.uWindDir.value.y * oceanFlow * dt * 0.48;
 
-  if (!adminState.overcastAuto) {
-    classicSky.userData.setOvercast?.(adminState.overcastVal);
-    cloudOceanSky.userData.setOvercast?.(adminState.overcastVal);
-  }
-  if (!adminState.shedAuto) sec02Tree.setWinterShedOverride?.(adminState.shedVal);
-  if (!adminState.stoneRoughAuto || !adminState.iceAuto || !adminState.flowAuto) {
-    sec03Items.applyAdminOverrides?.({
-      stoneRoughness: adminState.stoneRoughAuto ? null : adminState.stoneRoughVal,
-      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
-      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
-    });
-  }
+  if (!adminState.overcastAuto) classicSky.userData.setOvercast?.(adminState.overcastVal);
+  if (!adminState.oceanOvercastAuto) cloudOceanSky.userData.setOvercast?.(adminState.oceanOvercastVal);
+  applyAllAdminOverrides();
   const admShadStats = document.querySelector("#adm-shadow-stats");
   const admShadBadge = document.querySelector("#shadows-admin-badge");
   if (admShadStats && lighting.getShadowPhysics) {
@@ -2402,7 +2509,7 @@ function animate(now) {
     moonLux: curPhys.moonLuxFactor,
   });
   classicSky.userData.update?.(elapsed, cloudDriftVec);
-  cloudOceanSky.userData.update?.(elapsed, cloudDriftVec);
+  cloudOceanSky.userData.update?.(elapsed, oceanDriftVec);
   cameraCtrl.update(dt);
   classicSky.position.copy(camera.position);
   cloudOceanSky.userData.followCamera?.(camera);
@@ -2999,26 +3106,213 @@ const stopDockResize = (e) => {
 panelResizeHandle?.addEventListener("pointerup", stopDockResize);
 panelResizeHandle?.addEventListener("pointercancel", stopDockResize);
 
-// Bind all 6 new Admin collapsible modules
+// Bind all collapsible Admin / Presets / Cycle / Reset modules
 const adminSections = [
+  ["#presets-toggle", "#presets-panel"],
+  ["#cycle-toggle", "#cycle-panel"],
   ["#sky-admin-toggle", "#sky-admin-panel"],
   ["#ocean-cloud-toggle", "#ocean-cloud-panel"],
   ["#tree-admin-toggle", "#tree-admin-panel"],
   ["#rocks-admin-toggle", "#rocks-admin-panel"],
   ["#water-admin-toggle", "#water-admin-panel"],
   ["#shadows-admin-toggle", "#shadows-admin-panel"],
+  ["#reset-toggle", "#reset-panel"],
 ];
 adminSections.forEach(([tSel, pSel]) => {
   const t = document.querySelector(tSel);
   const p = document.querySelector(pSel);
-  t?.addEventListener("click", () => setSection(p, t, p?.hidden ?? true));
+  t?.addEventListener("click", () => {
+    const open = p?.hidden ?? true;
+    setSection(p, t, open);
+    if (open && pSel === "#cycle-panel") drawYearDial(worldPhysics.getState().epochDays);
+  });
 });
 
-// Wire Sky & Upper Clouds Admin
+// Extra Dev Sliders inside Celestial, Camera, Quality, Wind, Seasons & Weather
+const celMoonPhase = document.querySelector("#cel-moon-phase");
+const celMoonPhaseVal = document.querySelector("#cel-moon-phase-val");
+const celMoonLux = document.querySelector("#cel-moon-lux");
+const celMoonLuxVal = document.querySelector("#cel-moon-lux-val");
+celMoonPhase?.addEventListener("input", () => {
+  const deg = Number(celMoonPhase.value);
+  worldPhysics.setMoonElongation(deg);
+  if (celMoonPhaseVal) celMoonPhaseVal.textContent = `${Math.round(deg)}°`;
+  applySunState({}, false);
+  drawOrbitCanvas(performance.now() * 0.001);
+  qualityMgr.render();
+});
+celMoonLux?.addEventListener("input", () => {
+  adminState.moonLuxScale = Number(celMoonLux.value);
+  if (celMoonLuxVal) celMoonLuxVal.textContent = `${adminState.moonLuxScale.toFixed(2)}×`;
+  applySunState({}, false);
+  qualityMgr.render();
+});
+
+const camFov = document.querySelector("#cam-fov");
+const camFovVal = document.querySelector("#cam-fov-val");
+const camDamp = document.querySelector("#cam-damp");
+const camDampVal = document.querySelector("#cam-damp-val");
+const camMinDist = document.querySelector("#cam-min-dist");
+const camMinVal = document.querySelector("#cam-min-val");
+const camMaxDist = document.querySelector("#cam-max-dist");
+const camMaxVal = document.querySelector("#cam-max-val");
+const camOrbitSpeed = document.querySelector("#cam-orbit-speed");
+const camOrbitVal = document.querySelector("#cam-orbit-val");
+function syncCameraDevUI() {
+  if (camFov) camFov.value = String(Math.round(camera.fov));
+  if (camFovVal) camFovVal.textContent = `${Math.round(camera.fov)}°`;
+  if (camDamp) camDamp.value = String(cameraCtrl.controls.dampingFactor);
+  if (camDampVal) camDampVal.textContent = cameraCtrl.controls.dampingFactor.toFixed(3);
+  if (camMinDist) camMinDist.value = String(cameraCtrl.controls.minDistance);
+  if (camMinVal) camMinVal.textContent = `${cameraCtrl.controls.minDistance.toFixed(1)}m`;
+  if (camMaxDist) camMaxDist.value = String(Math.round(cameraCtrl.controls.maxDistance));
+  if (camMaxVal) camMaxVal.textContent = `${Math.round(cameraCtrl.controls.maxDistance)}m`;
+  const spd = cameraCtrl.controls.autoRotate ? cameraCtrl.controls.autoRotateSpeed : 0;
+  if (camOrbitSpeed) camOrbitSpeed.value = String(spd);
+  if (camOrbitVal) camOrbitVal.textContent = spd <= 0.01 ? "Off" : `${spd.toFixed(1)}×`;
+}
+camFov?.addEventListener("input", () => {
+  camera.fov = Number(camFov.value);
+  camera.updateProjectionMatrix();
+  if (camFovVal) camFovVal.textContent = `${Math.round(camera.fov)}°`;
+  qualityMgr.render();
+});
+camDamp?.addEventListener("input", () => {
+  cameraCtrl.controls.dampingFactor = Number(camDamp.value);
+  if (camDampVal) camDampVal.textContent = cameraCtrl.controls.dampingFactor.toFixed(3);
+});
+camMinDist?.addEventListener("input", () => {
+  cameraCtrl.controls.minDistance = Math.min(Number(camMinDist.value), cameraCtrl.controls.maxDistance - 2);
+  if (camMinVal) camMinVal.textContent = `${cameraCtrl.controls.minDistance.toFixed(1)}m`;
+});
+camMaxDist?.addEventListener("input", () => {
+  cameraCtrl.controls.maxDistance = Math.max(Number(camMaxDist.value), cameraCtrl.controls.minDistance + 2);
+  if (camMaxVal) camMaxVal.textContent = `${Math.round(cameraCtrl.controls.maxDistance)}m`;
+});
+camOrbitSpeed?.addEventListener("input", () => {
+  const spd = Number(camOrbitSpeed.value);
+  cameraCtrl.controls.autoRotate = spd > 0.01;
+  cameraCtrl.controls.autoRotateSpeed = spd;
+  if (camOrbitVal) camOrbitVal.textContent = spd <= 0.01 ? "Off" : `${spd.toFixed(1)}×`;
+});
+syncCameraDevUI();
+
+const qBloomThresh = document.querySelector("#q-bloom-thresh");
+const qBloomThreshVal = document.querySelector("#q-bloom-thresh-val");
+const qBloomRad = document.querySelector("#q-bloom-rad");
+const qBloomRadVal = document.querySelector("#q-bloom-rad-val");
+const qIblInt = document.querySelector("#q-ibl-int");
+const qIblVal = document.querySelector("#q-ibl-val");
+qBloomThresh?.addEventListener("input", () => {
+  const v = Number(qBloomThresh.value);
+  if (qBloomThreshVal) qBloomThreshVal.textContent = v.toFixed(2);
+  qualityMgr.setManual({ postProcessing: true, bloomThreshold: v });
+  qualityMgr.render();
+});
+qBloomRad?.addEventListener("input", () => {
+  const v = Number(qBloomRad.value);
+  if (qBloomRadVal) qBloomRadVal.textContent = v.toFixed(2);
+  qualityMgr.setManual({ postProcessing: true, bloomRadius: v });
+  qualityMgr.render();
+});
+qIblInt?.addEventListener("input", () => {
+  const v = Number(qIblInt.value);
+  if (qIblVal) qIblVal.textContent = v.toFixed(2);
+  qualityMgr.setManual({ useEnvironmentIBL: true, iblIntensity: v });
+  qualityMgr.render();
+});
+
+const wGust = document.querySelector("#w-gust");
+const wGustVal = document.querySelector("#w-gust-val");
+wGust?.addEventListener("input", () => {
+  adminState.windGustWeight = Number(wGust.value);
+  if (wGustVal) wGustVal.textContent = `${adminState.windGustWeight.toFixed(2)}×`;
+  ["tree", "grass", "leaves", "clouds", "water"].forEach((k) => {
+    const el = windCtrl.getState().elements?.[k];
+    if (el) windCtrl.setElement(k, { enabled: el.enabled, weight: adminState.windGustWeight });
+  });
+  syncWindToScene();
+  qualityMgr.render();
+});
+
+const sYearDay = document.querySelector("#s-year-day");
+const sDayVal = document.querySelector("#s-day-val");
+const sWinterShed = document.querySelector("#s-winter-shed");
+const sShedVal = document.querySelector("#s-shed-val");
+const sSnowBase = document.querySelector("#s-snow-base");
+const sSnowVal = document.querySelector("#s-snow-val");
+const sLeafRate = document.querySelector("#s-leaf-rate");
+const sLeafVal = document.querySelector("#s-leaf-val");
+sYearDay?.addEventListener("input", () => {
+  lockSectionIfCycling("season");
+  const d = Number(sYearDay.value);
+  worldPhysics.setEpochDays(d);
+  seasonCtrl.setFromEpochDays(d);
+  const p = worldPhysics.getState();
+  if (sDayVal) sDayVal.textContent = p.monthName ? `${p.monthName} ${p.dayOfMonth}` : `Day ${d}`;
+  applySeasonAndWeather();
+  syncLiveCycleBar();
+  qualityMgr.render();
+});
+sWinterShed?.addEventListener("input", () => {
+  adminState.shedAuto = false;
+  adminState.shedVal = Number(sWinterShed.value);
+  if (sShedVal) sShedVal.textContent = `${Math.round(adminState.shedVal * 100)}%`;
+  syncTreeAdminUI();
+});
+sSnowBase?.addEventListener("input", () => {
+  adminState.seasonSnowBase = Number(sSnowBase.value);
+  if (sSnowVal) sSnowVal.textContent = `${adminState.seasonSnowBase.toFixed(2)}×`;
+  applySeasonAndWeather();
+  qualityMgr.render();
+});
+sLeafRate?.addEventListener("input", () => {
+  adminState.seasonLeafAuto = false;
+  adminState.seasonLeafVal = Number(sLeafRate.value);
+  if (sLeafVal) sLeafVal.textContent = `${adminState.seasonLeafVal.toFixed(2)}×`;
+  applySeasonAndWeather();
+  qualityMgr.render();
+});
+
+const wxSnowAcc = document.querySelector("#wx-snow-acc");
+const wxSnowVal = document.querySelector("#wx-snow-val");
+const wxWetAcc = document.querySelector("#wx-wet-acc");
+const wxWetVal = document.querySelector("#wx-wet-val");
+const wxFogDens = document.querySelector("#wx-fog-dens");
+const wxFogVal = document.querySelector("#wx-fog-val");
+wxSnowAcc?.addEventListener("input", () => {
+  adminState.wxSnowAuto = false;
+  adminState.wxSnowVal = Number(wxSnowAcc.value);
+  if (wxSnowVal) wxSnowVal.textContent = `${Math.round(adminState.wxSnowVal * 100)}%`;
+  applySeasonAndWeather();
+  qualityMgr.render();
+});
+wxWetAcc?.addEventListener("input", () => {
+  adminState.wxWetAuto = false;
+  adminState.wxWetVal = Number(wxWetAcc.value);
+  if (wxWetVal) wxWetVal.textContent = `${Math.round(adminState.wxWetVal * 100)}%`;
+  applySeasonAndWeather();
+  qualityMgr.render();
+});
+wxFogDens?.addEventListener("input", () => {
+  adminState.wxFogAuto = false;
+  adminState.wxFogVal = Number(wxFogDens.value);
+  if (wxFogVal) wxFogVal.textContent = adminState.wxFogVal.toFixed(4);
+  applySunState({}, false);
+  qualityMgr.render();
+});
+
+// Wire Sky & Upper Clouds Admin (5 sliders)
 const admSkyClouds = document.querySelector("#adm-sky-clouds");
 const admOvercastAuto = document.querySelector("#adm-overcast-auto");
 const admCloudSpeed = document.querySelector("#adm-cloud-speed");
 const admCloudSpeedVal = document.querySelector("#adm-cloud-speed-val");
+const admSkyCov = document.querySelector("#adm-sky-cov");
+const admSkyCovVal = document.querySelector("#adm-sky-cov-val");
+const admSkyEdge = document.querySelector("#adm-sky-edge");
+const admSkyEdgeVal = document.querySelector("#adm-sky-edge-val");
+const admSkyBright = document.querySelector("#adm-sky-bright");
+const admSkyBrightVal = document.querySelector("#adm-sky-bright-val");
 const admOvercast = document.querySelector("#adm-overcast");
 const admOvercastVal = document.querySelector("#adm-overcast-val");
 const skyAdmBadge = document.querySelector("#sky-admin-badge");
@@ -3029,46 +3323,98 @@ function syncSkyAdminUI(doRender = true) {
   admOvercastAuto?.setAttribute("aria-pressed", String(adminState.overcastAuto));
   if (admCloudSpeed) admCloudSpeed.value = String(adminState.cloudSpeed);
   if (admCloudSpeedVal) admCloudSpeedVal.textContent = `${adminState.cloudSpeed.toFixed(2)}×`;
+  if (admSkyCov) admSkyCov.value = String(adminState.skyCovShift);
+  if (admSkyCovVal) admSkyCovVal.textContent = `${adminState.skyCovShift >= 0 ? "+" : ""}${adminState.skyCovShift.toFixed(2)}`;
+  if (admSkyEdge) admSkyEdge.value = String(adminState.skyEdgeSoft);
+  if (admSkyEdgeVal) admSkyEdgeVal.textContent = adminState.skyEdgeSoft.toFixed(2);
+  if (admSkyBright) admSkyBright.value = String(adminState.skyBrightness);
+  if (admSkyBrightVal) admSkyBrightVal.textContent = `${adminState.skyBrightness.toFixed(2)}×`;
   if (admOvercast) admOvercast.value = String(adminState.overcastVal);
   if (admOvercastVal) admOvercastVal.textContent = adminState.overcastAuto ? "Auto" : `${Math.round(adminState.overcastVal * 100)}%`;
   classicSky.userData.setCloudsVisible?.(adminState.skyCloudsVisible);
-  if (adminState.overcastAuto) {
-    const ov = weatherCtrl.getState().overcast;
-    classicSky.userData.setOvercast?.(ov);
-    cloudOceanSky.userData.setOvercast?.(ov);
-  } else {
-    classicSky.userData.setOvercast?.(adminState.overcastVal);
-    cloudOceanSky.userData.setOvercast?.(adminState.overcastVal);
-  }
+  classicSky.userData.setAdminParams?.({
+    covShift: adminState.skyCovShift,
+    edgeSoft: adminState.skyEdgeSoft,
+    brightness: adminState.skyBrightness,
+  });
+  const ov = adminState.overcastAuto ? weatherCtrl.getState().overcast : adminState.overcastVal;
+  classicSky.userData.setOvercast?.(ov);
   if (doRender) qualityMgr.render();
 }
 admSkyClouds?.addEventListener("click", () => { adminState.skyCloudsVisible = !adminState.skyCloudsVisible; syncSkyAdminUI(); });
 admOvercastAuto?.addEventListener("click", () => { adminState.overcastAuto = !adminState.overcastAuto; syncSkyAdminUI(); });
 admCloudSpeed?.addEventListener("input", () => { adminState.cloudSpeed = Number(admCloudSpeed.value); syncSkyAdminUI(); });
+admSkyCov?.addEventListener("input", () => { adminState.skyCovShift = Number(admSkyCov.value); syncSkyAdminUI(); });
+admSkyEdge?.addEventListener("input", () => { adminState.skyEdgeSoft = Number(admSkyEdge.value); syncSkyAdminUI(); });
+admSkyBright?.addEventListener("input", () => { adminState.skyBrightness = Number(admSkyBright.value); syncSkyAdminUI(); });
 admOvercast?.addEventListener("input", () => { adminState.overcastAuto = false; adminState.overcastVal = Number(admOvercast.value); syncSkyAdminUI(); });
 
-// Wire Cloud Ocean Admin
+// Wire Cloud Ocean Admin (5 sliders)
 const admOceanVis = document.querySelector("#adm-ocean-vis");
+const admOceanOvercastAuto = document.querySelector("#adm-ocean-overcast-auto");
 const admOceanQBtns = Array.from(document.querySelectorAll(".adm-ocean-q-btn"));
+const admOceanSpeed = document.querySelector("#adm-ocean-speed");
+const admOceanSpeedVal = document.querySelector("#adm-ocean-speed-val");
+const admOceanDens = document.querySelector("#adm-ocean-dens");
+const admOceanDensVal = document.querySelector("#adm-ocean-dens-val");
+const admOceanTop = document.querySelector("#adm-ocean-top");
+const admOceanTopVal = document.querySelector("#adm-ocean-top-val");
+const admOceanDist = document.querySelector("#adm-ocean-dist");
+const admOceanDistVal = document.querySelector("#adm-ocean-dist-val");
+const admOceanOvercast = document.querySelector("#adm-ocean-overcast");
+const admOceanOvercastVal = document.querySelector("#adm-ocean-overcast-val");
 const oceanAdmBadge = document.querySelector("#ocean-cloud-badge");
 function syncOceanAdminUI(doRender = true) {
   admOceanVis?.setAttribute("aria-pressed", String(adminState.oceanVisible));
   if (admOceanVis) admOceanVis.textContent = adminState.oceanVisible ? "Ocean On" : "Ocean Off";
+  admOceanOvercastAuto?.setAttribute("aria-pressed", String(adminState.oceanOvercastAuto));
   if (oceanAdmBadge) oceanAdmBadge.textContent = adminState.oceanVisible ? adminState.oceanQuality.toUpperCase() : "Off";
   cloudOceanSky.visible = adminState.oceanVisible && activeSkyMode === "cloud_ocean";
   admOceanQBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.oceanQ === adminState.oceanQuality));
   cloudOceanSky.userData.setQuality?.(adminState.oceanQuality);
+  if (admOceanSpeed) admOceanSpeed.value = String(adminState.oceanSpeed);
+  if (admOceanSpeedVal) admOceanSpeedVal.textContent = `${adminState.oceanSpeed.toFixed(2)}×`;
+  if (admOceanDens) admOceanDens.value = String(adminState.oceanDensity);
+  if (admOceanDensVal) admOceanDensVal.textContent = `${adminState.oceanDensity.toFixed(2)}×`;
+  if (admOceanTop) admOceanTop.value = String(adminState.oceanTop);
+  if (admOceanTopVal) admOceanTopVal.textContent = `${Math.round(adminState.oceanTop)}m`;
+  if (admOceanDist) admOceanDist.value = String(adminState.oceanDist);
+  if (admOceanDistVal) admOceanDistVal.textContent = `${adminState.oceanDist.toFixed(2)}×`;
+  if (admOceanOvercast) admOceanOvercast.value = String(adminState.oceanOvercastVal);
+  if (admOceanOvercastVal) admOceanOvercastVal.textContent = adminState.oceanOvercastAuto ? "Auto" : `${Math.round(adminState.oceanOvercastVal * 100)}%`;
+  cloudOceanSky.userData.setAdminParams?.({
+    densityMul: adminState.oceanDensity,
+    cloudTop: adminState.oceanTop,
+    distScale: adminState.oceanDist,
+  });
+  const oOv = adminState.oceanOvercastAuto ? weatherCtrl.getState().overcast : adminState.oceanOvercastVal;
+  cloudOceanSky.userData.setOvercast?.(oOv);
   if (doRender) qualityMgr.render();
 }
 admOceanVis?.addEventListener("click", () => { adminState.oceanVisible = !adminState.oceanVisible; syncOceanAdminUI(); });
+admOceanOvercastAuto?.addEventListener("click", () => { adminState.oceanOvercastAuto = !adminState.oceanOvercastAuto; syncOceanAdminUI(); });
 admOceanQBtns.forEach((b) => b.addEventListener("click", () => { adminState.oceanQuality = b.dataset.oceanQ; syncOceanAdminUI(); }));
+admOceanSpeed?.addEventListener("input", () => { adminState.oceanSpeed = Number(admOceanSpeed.value); syncOceanAdminUI(); });
+admOceanDens?.addEventListener("input", () => { adminState.oceanDensity = Number(admOceanDens.value); syncOceanAdminUI(); });
+admOceanTop?.addEventListener("input", () => { adminState.oceanTop = Number(admOceanTop.value); syncOceanAdminUI(); });
+admOceanDist?.addEventListener("input", () => { adminState.oceanDist = Number(admOceanDist.value); syncOceanAdminUI(); });
+admOceanOvercast?.addEventListener("input", () => { adminState.oceanOvercastAuto = false; adminState.oceanOvercastVal = Number(admOceanOvercast.value); syncOceanAdminUI(); });
 
-// Wire Tree & Bark Admin
+// Wire Tree & Bark Admin (5 sliders)
 const admWoodVis = document.querySelector("#adm-wood-vis");
 const admCanopyVis = document.querySelector("#adm-canopy-vis");
 const admShedAuto = document.querySelector("#adm-shed-auto");
+const admTreeAuto = document.querySelector("#adm-tree-auto");
 const admShed = document.querySelector("#adm-shed");
 const admShedVal = document.querySelector("#adm-shed-val");
+const admCanopySnow = document.querySelector("#adm-canopy-snow");
+const admCanopySnowVal = document.querySelector("#adm-canopy-snow-val");
+const admBarkSnow = document.querySelector("#adm-bark-snow");
+const admBarkSnowVal = document.querySelector("#adm-bark-snow-val");
+const admBarkMoss = document.querySelector("#adm-bark-moss");
+const admBarkMossVal = document.querySelector("#adm-bark-moss-val");
+const admBarkWet = document.querySelector("#adm-bark-wet");
+const admBarkWetVal = document.querySelector("#adm-bark-wet-val");
 const treeAdmBadge = document.querySelector("#tree-admin-badge");
 function syncTreeAdminUI(doRender = true) {
   admWoodVis?.setAttribute("aria-pressed", String(adminState.woodVisible));
@@ -3079,25 +3425,50 @@ function syncTreeAdminUI(doRender = true) {
   sec02Tree.setWoodVisible?.(adminState.woodVisible);
   sec02Tree.setCanopyVisible?.(adminState.canopyVisible);
   admShedAuto?.setAttribute("aria-pressed", String(adminState.shedAuto));
-  if (admShedAuto) admShedAuto.textContent = adminState.shedAuto ? "Winter Shed: Auto" : "Winter Shed: Manual";
+  if (admShedAuto) admShedAuto.textContent = adminState.shedAuto ? "Shed: Auto" : "Shed: Manual";
+  admTreeAuto?.setAttribute("aria-pressed", String(adminState.treeAuto));
+  if (admTreeAuto) admTreeAuto.textContent = adminState.treeAuto ? "Bark/Snow: Auto" : "Bark/Snow: Manual";
   if (admShed) admShed.value = String(adminState.shedVal);
   if (admShedVal) admShedVal.textContent = adminState.shedAuto ? "Auto" : `${Math.round(adminState.shedVal * 100)}%`;
+  if (sWinterShed) sWinterShed.value = String(adminState.shedVal);
+  if (sShedVal) sShedVal.textContent = adminState.shedAuto ? "Auto" : `${Math.round(adminState.shedVal * 100)}%`;
+  if (admCanopySnow) admCanopySnow.value = String(adminState.canopySnowVal);
+  if (admCanopySnowVal) admCanopySnowVal.textContent = adminState.treeAuto ? "Auto" : `${Math.round(adminState.canopySnowVal * 100)}%`;
+  if (admBarkSnow) admBarkSnow.value = String(adminState.barkSnowVal);
+  if (admBarkSnowVal) admBarkSnowVal.textContent = adminState.treeAuto ? "Auto" : `${Math.round(adminState.barkSnowVal * 100)}%`;
+  if (admBarkMoss) admBarkMoss.value = String(adminState.barkMossVal);
+  if (admBarkMossVal) admBarkMossVal.textContent = adminState.treeAuto ? "Auto" : `${Math.round(adminState.barkMossVal * 100)}%`;
+  if (admBarkWet) admBarkWet.value = String(adminState.barkWetVal);
+  if (admBarkWetVal) admBarkWetVal.textContent = adminState.treeAuto ? "Auto" : `${Math.round(adminState.barkWetVal * 100)}%`;
   if (doRender) {
-    if (adminState.shedAuto) applySeasonAndWeather();
-    else sec02Tree.setWinterShedOverride?.(adminState.shedVal);
+    if (adminState.shedAuto || adminState.treeAuto) applySeasonAndWeather();
+    applyAllAdminOverrides();
     qualityMgr.render();
   }
 }
 admWoodVis?.addEventListener("click", () => { adminState.woodVisible = !adminState.woodVisible; syncTreeAdminUI(); });
 admCanopyVis?.addEventListener("click", () => { adminState.canopyVisible = !adminState.canopyVisible; syncTreeAdminUI(); });
 admShedAuto?.addEventListener("click", () => { adminState.shedAuto = !adminState.shedAuto; syncTreeAdminUI(); });
+admTreeAuto?.addEventListener("click", () => { adminState.treeAuto = !adminState.treeAuto; syncTreeAdminUI(); });
 admShed?.addEventListener("input", () => { adminState.shedAuto = false; adminState.shedVal = Number(admShed.value); syncTreeAdminUI(); });
+admCanopySnow?.addEventListener("input", () => { adminState.treeAuto = false; adminState.canopySnowVal = Number(admCanopySnow.value); syncTreeAdminUI(); });
+admBarkSnow?.addEventListener("input", () => { adminState.treeAuto = false; adminState.barkSnowVal = Number(admBarkSnow.value); syncTreeAdminUI(); });
+admBarkMoss?.addEventListener("input", () => { adminState.treeAuto = false; adminState.barkMossVal = Number(admBarkMoss.value); syncTreeAdminUI(); });
+admBarkWet?.addEventListener("input", () => { adminState.treeAuto = false; adminState.barkWetVal = Number(admBarkWet.value); syncTreeAdminUI(); });
 
-// Wire Rocks & Pathway Admin
+// Wire Rocks & Pathway Admin (5 sliders)
 const admVisBtns = Array.from(document.querySelectorAll(".adm-vis-btn"));
 const admStoneRoughAuto = document.querySelector("#adm-stone-rough-auto");
 const admStoneRough = document.querySelector("#adm-stone-rough");
 const admStoneRoughVal = document.querySelector("#adm-stone-rough-val");
+const admStoneSnow = document.querySelector("#adm-stone-snow");
+const admStoneSnowVal = document.querySelector("#adm-stone-snow-val");
+const admStoneWet = document.querySelector("#adm-stone-wet");
+const admStoneWetVal = document.querySelector("#adm-stone-wet-val");
+const admStoneMoss = document.querySelector("#adm-stone-moss");
+const admStoneMossVal = document.querySelector("#adm-stone-moss-val");
+const admStoneFrost = document.querySelector("#adm-stone-frost");
+const admStoneFrostVal = document.querySelector("#adm-stone-frost-val");
 const rocksAdmBadge = document.querySelector("#rocks-admin-badge");
 function syncRocksAdminUI(doRender = true) {
   let onCount = 0;
@@ -3112,12 +3483,20 @@ function syncRocksAdminUI(doRender = true) {
   });
   if (rocksAdmBadge) rocksAdmBadge.textContent = onCount === admVisBtns.length ? "All On" : `${onCount}/${admVisBtns.length}`;
   admStoneRoughAuto?.setAttribute("aria-pressed", String(adminState.stoneRoughAuto));
-  if (admStoneRoughAuto) admStoneRoughAuto.textContent = adminState.stoneRoughAuto ? "Roughness: Auto" : "Roughness: Manual";
+  if (admStoneRoughAuto) admStoneRoughAuto.textContent = adminState.stoneRoughAuto ? "Stone Materials: Auto" : "Stone Materials: Manual";
   if (admStoneRough) admStoneRough.value = String(adminState.stoneRoughVal);
   if (admStoneRoughVal) admStoneRoughVal.textContent = adminState.stoneRoughAuto ? "Auto" : adminState.stoneRoughVal.toFixed(2);
+  if (admStoneSnow) admStoneSnow.value = String(adminState.stoneSnowVal);
+  if (admStoneSnowVal) admStoneSnowVal.textContent = adminState.stoneRoughAuto ? "Auto" : `${Math.round(adminState.stoneSnowVal * 100)}%`;
+  if (admStoneWet) admStoneWet.value = String(adminState.stoneWetVal);
+  if (admStoneWetVal) admStoneWetVal.textContent = adminState.stoneRoughAuto ? "Auto" : `${Math.round(adminState.stoneWetVal * 100)}%`;
+  if (admStoneMoss) admStoneMoss.value = String(adminState.stoneMossVal);
+  if (admStoneMossVal) admStoneMossVal.textContent = adminState.stoneRoughAuto ? "Auto" : `${Math.round(adminState.stoneMossVal * 100)}%`;
+  if (admStoneFrost) admStoneFrost.value = String(adminState.stoneFrostVal);
+  if (admStoneFrostVal) admStoneFrostVal.textContent = adminState.stoneRoughAuto ? "Auto" : `${Math.round(adminState.stoneFrostVal * 100)}%`;
   if (doRender) {
     if (adminState.stoneRoughAuto) applySeasonAndWeather();
-    else sec03Items.applyAdminOverrides?.({ stoneRoughness: adminState.stoneRoughVal });
+    applyAllAdminOverrides();
     qualityMgr.render();
   }
 }
@@ -3128,16 +3507,28 @@ admVisBtns.forEach((b) => b.addEventListener("click", () => {
 }));
 admStoneRoughAuto?.addEventListener("click", () => { adminState.stoneRoughAuto = !adminState.stoneRoughAuto; syncRocksAdminUI(); });
 admStoneRough?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneRoughVal = Number(admStoneRough.value); syncRocksAdminUI(); });
+admStoneSnow?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneSnowVal = Number(admStoneSnow.value); syncRocksAdminUI(); });
+admStoneWet?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneWetVal = Number(admStoneWet.value); syncRocksAdminUI(); });
+admStoneMoss?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneMossVal = Number(admStoneMoss.value); syncRocksAdminUI(); });
+admStoneFrost?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneFrostVal = Number(admStoneFrost.value); syncRocksAdminUI(); });
 
-// Wire Water & Ice Admin
+// Wire Water & Ice Admin (6 sliders)
 const admWaterVis = document.querySelector("#adm-water-vis");
 const admMistVis = document.querySelector("#adm-mist-vis");
 const admIceAuto = document.querySelector("#adm-ice-auto");
 const admFlowAuto = document.querySelector("#adm-flow-auto");
 const admIce = document.querySelector("#adm-ice");
 const admFlow = document.querySelector("#adm-flow");
+const admSnowOnIce = document.querySelector("#adm-snow-on-ice");
+const admFoamBoost = document.querySelector("#adm-foam-boost");
+const admMistOp = document.querySelector("#adm-mist-op");
+const admTurbidity = document.querySelector("#adm-turbidity");
 const admIceVal = document.querySelector("#adm-ice-val");
 const admFlowVal = document.querySelector("#adm-flow-val");
+const admSnowOnIceVal = document.querySelector("#adm-snow-on-ice-val");
+const admFoamVal = document.querySelector("#adm-foam-val");
+const admMistOpVal = document.querySelector("#adm-mist-op-val");
+const admTurbidityVal = document.querySelector("#adm-turbidity-val");
 const waterAdmBadge = document.querySelector("#water-admin-badge");
 function syncWaterAdminUI(doRender = true) {
   admWaterVis?.setAttribute("aria-pressed", String(adminState.waterVisible));
@@ -3150,50 +3541,118 @@ function syncWaterAdminUI(doRender = true) {
   admFlowAuto?.setAttribute("aria-pressed", String(adminState.flowAuto));
   if (admIce) admIce.value = String(adminState.iceVal);
   if (admFlow) admFlow.value = String(adminState.flowVal);
+  if (admSnowOnIce) admSnowOnIce.value = String(adminState.snowOnIceVal);
+  if (admFoamBoost) admFoamBoost.value = String(adminState.foamVal);
+  if (admMistOp) admMistOp.value = String(adminState.mistOpVal);
+  if (admTurbidity) admTurbidity.value = String(adminState.turbVal);
   if (admIceVal) admIceVal.textContent = adminState.iceAuto ? "Auto" : `${Math.round(adminState.iceVal * 100)}%`;
   if (admFlowVal) admFlowVal.textContent = adminState.flowAuto ? "Auto" : `${adminState.flowVal.toFixed(2)}×`;
+  if (admSnowOnIceVal) admSnowOnIceVal.textContent = adminState.snowOnIceAuto ? "Auto" : `${Math.round(adminState.snowOnIceVal * 100)}%`;
+  if (admFoamVal) admFoamVal.textContent = adminState.foamAuto ? "Auto" : `${adminState.foamVal.toFixed(2)}`;
+  if (admMistOpVal) admMistOpVal.textContent = adminState.mistOpAuto ? "Auto" : `${Math.round(adminState.mistOpVal * 100)}%`;
+  if (admTurbidityVal) admTurbidityVal.textContent = adminState.turbAuto ? "Auto" : `${Math.round(adminState.turbVal * 100)}%`;
   if (waterAdmBadge) waterAdmBadge.textContent = !adminState.waterVisible ? "Off" : (!adminState.iceAuto ? `${Math.round(adminState.iceVal * 100)}% Ice` : "Live");
   if (doRender) {
-    if (adminState.iceAuto && adminState.flowAuto) applySeasonAndWeather();
-    else sec03Items.applyAdminOverrides?.({
-      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
-      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
-    });
+    if (adminState.iceAuto && adminState.flowAuto && adminState.snowOnIceAuto && adminState.foamAuto && adminState.mistOpAuto && adminState.turbAuto) applySeasonAndWeather();
+    applyAllAdminOverrides();
     qualityMgr.render();
   }
 }
 admWaterVis?.addEventListener("click", () => { adminState.waterVisible = !adminState.waterVisible; syncWaterAdminUI(); });
 admMistVis?.addEventListener("click", () => { adminState.mistVisible = !adminState.mistVisible; syncWaterAdminUI(); });
-admIceAuto?.addEventListener("click", () => { adminState.iceAuto = !adminState.iceAuto; syncWaterAdminUI(); });
-admFlowAuto?.addEventListener("click", () => { adminState.flowAuto = !adminState.flowAuto; syncWaterAdminUI(); });
+admIceAuto?.addEventListener("click", () => { adminState.iceAuto = !adminState.iceAuto; adminState.snowOnIceAuto = adminState.iceAuto; syncWaterAdminUI(); });
+admFlowAuto?.addEventListener("click", () => { adminState.flowAuto = !adminState.flowAuto; adminState.foamAuto = adminState.flowAuto; adminState.mistOpAuto = adminState.flowAuto; adminState.turbAuto = adminState.flowAuto; syncWaterAdminUI(); });
 admIce?.addEventListener("input", () => { adminState.iceAuto = false; adminState.iceVal = Number(admIce.value); syncWaterAdminUI(); });
 admFlow?.addEventListener("input", () => { adminState.flowAuto = false; adminState.flowVal = Number(admFlow.value); syncWaterAdminUI(); });
+admSnowOnIce?.addEventListener("input", () => { adminState.snowOnIceAuto = false; adminState.snowOnIceVal = Number(admSnowOnIce.value); syncWaterAdminUI(); });
+admFoamBoost?.addEventListener("input", () => { adminState.foamAuto = false; adminState.foamVal = Number(admFoamBoost.value); syncWaterAdminUI(); });
+admMistOp?.addEventListener("input", () => { adminState.mistOpAuto = false; adminState.mistOpVal = Number(admMistOp.value); syncWaterAdminUI(); });
+admTurbidity?.addEventListener("input", () => { adminState.turbAuto = false; adminState.turbVal = Number(admTurbidity.value); syncWaterAdminUI(); });
 
-// Wire Shadows Admin
+// Wire Shadows Admin (5 sliders)
 const admCanopyShad = document.querySelector("#adm-canopy-shad");
 const admDriftShad = document.querySelector("#adm-drift-shad");
+const admShadAuto = document.querySelector("#adm-shad-auto");
+const admShadInt = document.querySelector("#adm-shad-int");
+const admShadIntVal = document.querySelector("#adm-shad-int-val");
+const admShadRad = document.querySelector("#adm-shad-rad");
+const admShadRadVal = document.querySelector("#adm-shad-rad-val");
+const admShadBias = document.querySelector("#adm-shad-bias");
+const admShadBiasVal = document.querySelector("#adm-shad-bias-val");
+const admShadNBias = document.querySelector("#adm-shad-nbias");
+const admShadNBiasVal = document.querySelector("#adm-shad-nbias-val");
+const admShadFrustum = document.querySelector("#adm-shad-frustum");
+const admShadFrustumVal = document.querySelector("#adm-shad-frustum-val");
 function syncShadowsAdminUI(doRender = true) {
   admCanopyShad?.setAttribute("aria-pressed", String(adminState.canopyShad));
   admDriftShad?.setAttribute("aria-pressed", String(adminState.driftShad));
+  admShadAuto?.setAttribute("aria-pressed", String(adminState.shadAuto));
+  if (admShadAuto) admShadAuto.textContent = adminState.shadAuto ? "Shadow Physics: Auto" : "Shadow Physics: Manual";
+  if (admShadInt) admShadInt.value = String(adminState.shadInt);
+  if (admShadIntVal) admShadIntVal.textContent = adminState.shadAuto ? "Auto" : adminState.shadInt.toFixed(2);
+  if (admShadRad) admShadRad.value = String(adminState.shadRad);
+  if (admShadRadVal) admShadRadVal.textContent = adminState.shadAuto ? "Auto" : adminState.shadRad.toFixed(2);
+  if (admShadBias) admShadBias.value = String(adminState.shadBias);
+  if (admShadBiasVal) admShadBiasVal.textContent = adminState.shadAuto ? "Auto" : adminState.shadBias.toFixed(5);
+  if (admShadNBias) admShadNBias.value = String(adminState.shadNBias);
+  if (admShadNBiasVal) admShadNBiasVal.textContent = adminState.shadAuto ? "Auto" : adminState.shadNBias.toFixed(3);
+  if (admShadFrustum) admShadFrustum.value = String(adminState.shadFrustum);
+  if (admShadFrustumVal) admShadFrustumVal.textContent = adminState.shadAuto ? "Auto" : `${Math.round(adminState.shadFrustum)}m`;
   sec02Tree.setCanopyShadows?.(adminState.canopyShad);
   sec02Tree.setDriftingShadows?.(adminState.driftShad);
   leafSystem.mesh.castShadow = adminState.driftShad;
-  if (doRender) qualityMgr.render();
+  lighting.setShadowOverrides?.({
+    intensity: adminState.shadAuto ? null : adminState.shadInt,
+    radius: adminState.shadAuto ? null : adminState.shadRad,
+    bias: adminState.shadAuto ? null : adminState.shadBias,
+    normalBias: adminState.shadAuto ? null : adminState.shadNBias,
+    frustumSize: adminState.shadAuto ? null : adminState.shadFrustum,
+  });
+  if (doRender) {
+    applySunState({}, false);
+    qualityMgr.render();
+  }
 }
 admCanopyShad?.addEventListener("click", () => { adminState.canopyShad = !adminState.canopyShad; syncShadowsAdminUI(); });
 admDriftShad?.addEventListener("click", () => { adminState.driftShad = !adminState.driftShad; syncShadowsAdminUI(); });
+admShadAuto?.addEventListener("click", () => { adminState.shadAuto = !adminState.shadAuto; syncShadowsAdminUI(); });
+admShadInt?.addEventListener("input", () => { adminState.shadAuto = false; adminState.shadInt = Number(admShadInt.value); syncShadowsAdminUI(); });
+admShadRad?.addEventListener("input", () => { adminState.shadAuto = false; adminState.shadRad = Number(admShadRad.value); syncShadowsAdminUI(); });
+admShadBias?.addEventListener("input", () => { adminState.shadAuto = false; adminState.shadBias = Number(admShadBias.value); syncShadowsAdminUI(); });
+admShadNBias?.addEventListener("input", () => { adminState.shadAuto = false; adminState.shadNBias = Number(admShadNBias.value); syncShadowsAdminUI(); });
+admShadFrustum?.addEventListener("input", () => { adminState.shadAuto = false; adminState.shadFrustum = Number(admShadFrustum.value); syncShadowsAdminUI(); });
 
 // Per-section reset handlers (supports batch=true so Reset All runs ONE single render!)
 function resetSingleSection(moduleId, { batch = false } = {}) {
   if (moduleId === "celestial-module" || moduleId === "time-module") {
     worldPhysics.setMoonElongation(162);
+    adminState.moonLuxScale = 1.0;
+    if (celMoonPhase) celMoonPhase.value = "162";
+    if (celMoonPhaseVal) celMoonPhaseVal.textContent = "162°";
+    if (celMoonLux) celMoonLux.value = "1";
+    if (celMoonLuxVal) celMoonLuxVal.textContent = "1.00×";
     const dn = dayNightCtrl.setTimeOfDay(DAY_NIGHT_PRESETS.sunset.hour, { instant: true, cancelAuto: true });
     if (!batch) applySunState({ azimuth: dn.azimuth, elevation: dn.elevation, rotation: false, revolution: false });
   } else if (moduleId === "camera-module") {
+    camera.fov = 40;
+    camera.updateProjectionMatrix();
+    cameraCtrl.controls.dampingFactor = 0.065;
+    cameraCtrl.controls.autoRotate = false;
+    cameraCtrl.controls.autoRotateSpeed = 0;
     cameraCtrl.reset({ instant: batch });
+    syncCameraDevUI();
   } else if (moduleId === "quality-module") {
     qualityMgr.apply("default");
+    if (qBloomThresh) qBloomThresh.value = "0.92";
+    if (qBloomThreshVal) qBloomThreshVal.textContent = "0.92";
+    if (qBloomRad) qBloomRad.value = "0.42";
+    if (qBloomRadVal) qBloomRadVal.textContent = "0.42";
+    if (qIblInt) qIblInt.value = "0.28";
+    if (qIblVal) qIblVal.textContent = "0.28";
   } else if (moduleId === "wind-module") {
+    adminState.windGustWeight = 1.0;
+    if (wGust) wGust.value = "1";
+    if (wGustVal) wGustVal.textContent = "1.00×";
     windCtrl.setParams({ enabled: false, intensity: 0.58, direction: 18, speed: 1, turbulence: 0.38, autoRotate: false }, { instant: true });
     ["tree", "grass", "leaves", "clouds", "water"].forEach((k) => windCtrl.setElement(k, { enabled: true, weight: 1 }));
     syncWindToScene();
@@ -3205,44 +3664,85 @@ function resetSingleSection(moduleId, { batch = false } = {}) {
     leavesMatchTreeBtn?.setAttribute("aria-pressed", "true");
   } else if (moduleId === "grass-module") {
     syncGrassUI(sec03Items.resetGrass());
-  } else if (moduleId === "season-module") {
+  } else if (moduleId === "season-module" || moduleId === "cycle-module") {
+    adminState.seasonSnowBase = 1.0;
+    adminState.seasonLeafAuto = true;
+    adminState.seasonLeafVal = 1.0;
+    if (sSnowBase) sSnowBase.value = "1";
+    if (sSnowVal) sSnowVal.textContent = "1.00×";
+    if (sLeafRate) sLeafRate.value = "1";
+    if (sLeafVal) sLeafVal.textContent = "Auto";
+    if (sYearDay) sYearDay.value = String(SEASON_EPOCH_MID.autumn);
+    if (sDayVal) sDayVal.textContent = "Oct 16";
     worldPhysics.setEpochDays(SEASON_EPOCH_MID.autumn);
     seasonCtrl.setSeason("autumn", { instant: true });
   } else if (moduleId === "weather-module") {
+    adminState.wxSnowAuto = true; adminState.wxSnowVal = 0.0;
+    adminState.wxWetAuto = true; adminState.wxWetVal = 0.0;
+    adminState.wxFogAuto = true; adminState.wxFogVal = 0.002;
+    if (wxSnowAcc) wxSnowAcc.value = "0"; if (wxSnowVal) wxSnowVal.textContent = "Auto";
+    if (wxWetAcc) wxWetAcc.value = "0"; if (wxWetVal) wxWetVal.textContent = "Auto";
+    if (wxFogDens) wxFogDens.value = "0.002"; if (wxFogVal) wxFogVal.textContent = "Auto";
     weatherCtrl.setOptions({ intensity: 1, particleDensity: 1, transitionSpeed: 1.2, autoWeather: false });
     weatherCtrl.setWeather("clear", { instant: true });
   } else if (moduleId === "sky-admin-module") {
     adminState.skyCloudsVisible = true;
     adminState.cloudSpeed = 1.0;
+    adminState.skyCovShift = 0.0;
+    adminState.skyEdgeSoft = 0.14;
+    adminState.skyBrightness = 1.0;
     adminState.overcastAuto = true;
     adminState.overcastVal = 0.0;
     if (!batch) syncSkyAdminUI();
   } else if (moduleId === "ocean-cloud-module") {
     adminState.oceanVisible = true;
     adminState.oceanQuality = "high";
+    adminState.oceanSpeed = 1.0;
+    adminState.oceanDensity = 1.0;
+    adminState.oceanTop = -78;
+    adminState.oceanDist = 1.0;
+    adminState.oceanOvercastAuto = true;
+    adminState.oceanOvercastVal = 0.0;
     if (!batch) syncOceanAdminUI();
   } else if (moduleId === "tree-admin-module") {
     adminState.woodVisible = true;
     adminState.canopyVisible = true;
     adminState.shedAuto = true;
     adminState.shedVal = 0.0;
+    adminState.treeAuto = true;
+    adminState.canopySnowVal = 0.0;
+    adminState.barkSnowVal = 0.0;
+    adminState.barkMossVal = 0.0;
+    adminState.barkWetVal = 0.0;
     if (!batch) syncTreeAdminUI();
   } else if (moduleId === "rocks-admin-module") {
     adminState.vis = { pathway: true, boulders: true, pebbles: true, island: true, turf: true, roots: true };
     adminState.stoneRoughAuto = true;
     adminState.stoneRoughVal = 0.78;
+    adminState.stoneSnowVal = 0.0;
+    adminState.stoneWetVal = 0.0;
+    adminState.stoneMossVal = 0.0;
+    adminState.stoneFrostVal = 0.0;
     if (!batch) syncRocksAdminUI();
   } else if (moduleId === "water-admin-module") {
     adminState.waterVisible = true;
     adminState.mistVisible = true;
-    adminState.iceAuto = true;
-    adminState.flowAuto = true;
-    adminState.iceVal = 0.0;
-    adminState.flowVal = 1.0;
+    adminState.iceAuto = true; adminState.iceVal = 0.0;
+    adminState.snowOnIceAuto = true; adminState.snowOnIceVal = 0.0;
+    adminState.flowAuto = true; adminState.flowVal = 1.0;
+    adminState.foamAuto = true; adminState.foamVal = 0.0;
+    adminState.mistOpAuto = true; adminState.mistOpVal = 0.56;
+    adminState.turbAuto = true; adminState.turbVal = 0.0;
     if (!batch) syncWaterAdminUI();
   } else if (moduleId === "shadows-admin-module") {
     adminState.canopyShad = true;
     adminState.driftShad = true;
+    adminState.shadAuto = true;
+    adminState.shadInt = 0.88;
+    adminState.shadRad = 2.1;
+    adminState.shadBias = -0.00055;
+    adminState.shadNBias = 0.09;
+    adminState.shadFrustum = 84;
     if (!batch) syncShadowsAdminUI();
   }
   if (!batch) {
@@ -3251,6 +3751,55 @@ function resetSingleSection(moduleId, { batch = false } = {}) {
     qualityMgr.render();
   }
 }
+
+// Group reset buttons inside collapsible Reset Sections module (directly above Export)
+const resetStatusEl = document.querySelector("#reset-status");
+document.querySelectorAll("[data-reset-group]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const grp = btn.dataset.resetGroup;
+    if (grp === "all") {
+      resetAllAdminSections();
+      if (resetStatusEl) resetStatusEl.textContent = "All sections reset to Autumn Sunset defaults.";
+    } else if (grp === "sky") {
+      resetSingleSection("sky-admin-module", { batch: true });
+      resetSingleSection("ocean-cloud-module", { batch: true });
+      syncSkyAdminUI(false); syncOceanAdminUI(false);
+      applySeasonAndWeather(); qualityMgr.render();
+      if (resetStatusEl) resetStatusEl.textContent = "Sky & Cloud Ocean reset.";
+    } else if (grp === "tree") {
+      resetSingleSection("tree-admin-module", { batch: true });
+      resetSingleSection("leaves-module", { batch: true });
+      syncTreeAdminUI(false);
+      applySeasonAndWeather(); qualityMgr.render();
+      if (resetStatusEl) resetStatusEl.textContent = "Tree, Bark & Leaves reset.";
+    } else if (grp === "rocks") {
+      resetSingleSection("rocks-admin-module", { batch: true });
+      resetSingleSection("water-admin-module", { batch: true });
+      syncRocksAdminUI(false); syncWaterAdminUI(false);
+      applySeasonAndWeather(); qualityMgr.render();
+      if (resetStatusEl) resetStatusEl.textContent = "Rocks, Pathway & Water reset.";
+    } else if (grp === "env") {
+      resetSingleSection("season-module", { batch: true });
+      resetSingleSection("weather-module", { batch: true });
+      resetSingleSection("wind-module", { batch: true });
+      resetSingleSection("grass-module", { batch: true });
+      applySeasonAndWeather(); syncLiveCycleBar(); qualityMgr.render();
+      if (resetStatusEl) resetStatusEl.textContent = "Seasons, Weather, Wind & Grass reset.";
+    } else if (grp === "light") {
+      resetSingleSection("celestial-module", { batch: true });
+      resetSingleSection("shadows-admin-module", { batch: true });
+      syncShadowsAdminUI(false);
+      applySunState({}, false); qualityMgr.render();
+      if (resetStatusEl) resetStatusEl.textContent = "Lighting & Shadows reset.";
+    } else if (grp === "presets") {
+      customPresets = [];
+      activePresetId = "";
+      saveCustomPresets();
+      renderPresetList();
+      if (resetStatusEl) resetStatusEl.textContent = "Custom saved presets cleared.";
+    }
+  });
+});
 
 function resetAllAdminSections() {
   liveCycleActive = false;
@@ -3420,13 +3969,8 @@ function applyFullSnapshot(snap) {
   if (snap.sun) applySunState(snap.sun, true);
   else if (dnSnap) applySunState({ azimuth: dnSnap.azimuth, elevation: dnSnap.elevation, rotation: false, revolution: false }, true);
   else applySunState({ rotation: false, revolution: false }, true);
-  if (!adminState.shedAuto) sec02Tree.setWinterShedOverride?.(adminState.shedVal);
-  if (!adminState.stoneRoughAuto || !adminState.iceAuto || !adminState.flowAuto) {
-    sec03Items.applyAdminOverrides?.({
-      stoneRoughness: adminState.stoneRoughAuto ? null : adminState.stoneRoughVal,
-      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
-      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
-    });
+  if (!adminState.shedAuto || !adminState.treeAuto || !adminState.stoneRoughAuto || !adminState.iceAuto || !adminState.flowAuto || !adminState.shadAuto) {
+    applyAllAdminOverrides();
   }
   syncLiveCycleBar();
   saveUserSettingsNow();
@@ -3489,8 +4033,11 @@ function activatePresetById(id) {
   return found;
 }
 
+// Update Presets & Cycle module badges whenever list/date refreshes
 function renderPresetList() {
   const all = [...BUILTIN_PRESETS, ...customPresets];
+  const pBadge = document.querySelector("#presets-badge");
+  if (pBadge) pBadge.textContent = `${all.length} Saved`;
   if (presetListEl) {
     presetListEl.innerHTML = "";
     all.forEach((p) => {
@@ -3583,7 +4130,7 @@ window.__AUTUMN_SCENE__.listPresets = () => [...BUILTIN_PRESETS, ...customPreset
 
 // Inject sleek per-section Reset icon sibling right beside every .module-header (zero nested buttons!)
 document.querySelectorAll(".panel-module").forEach((mod) => {
-  if (mod.id === "export-module") return;
+  if (mod.id === "export-module" || mod.id === "reset-module" || mod.id === "presets-module") return;
   const header = mod.querySelector(":scope > .module-header");
   if (!header) return;
   const bar = document.createElement("div");
@@ -3611,6 +4158,7 @@ document.documentElement.style.setProperty("--dock-w", `${dockWidth}px`);
 if (panelPinned) {
   document.body.classList.add("panel-pinned");
   panelPinBtn?.setAttribute("aria-pressed", "true");
+  setPanelOpen(true);
 }
 
 initializeScene();

@@ -42,6 +42,9 @@ export function createCloudOceanSky() {
       uSeasonFresh: { value: 0.0 },  // Spring/Summer crispness
       uQualityLevel: { value: 2.0 }, // 0=Low(12), 1=Med(24), 2=High(40)
       uCamPos: { value: new THREE.Vector3(0, 2.35, 12.65) },
+      uDensityMul: { value: 1.0 },
+      uCloudTop: { value: -78.0 },
+      uDistScale: { value: 1.0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -69,6 +72,9 @@ export function createCloudOceanSky() {
       uniform float uSeasonFresh;
       uniform float uQualityLevel;
       uniform vec3 uCamPos;
+      uniform float uDensityMul;
+      uniform float uCloudTop;
+      uniform float uDistScale;
       varying vec3 vWorldDir;
 
       // Soft hash jitter to avoid visible diagonal hatch lines
@@ -169,7 +175,6 @@ export function createCloudOceanSky() {
 
       // Volumetric cloud slab lowered WAY BELOW the 96m floating island (keel ends ~y=-51.5!)
       const float CLOUD_BOTTOM = -114.0;
-      const float CLOUD_TOP = -78.0;
 
       // Rotated 3D FBM octave matrix (eliminates ANY grid axis alignment or symmetry!)
       const mat3 M3 = mat3(
@@ -191,18 +196,20 @@ export function createCloudOceanSky() {
 
       // Fast 3-octave density used strictly for directional shadow & slope gradient taps (5x faster!)
       float sampleCloudLight(vec3 pos) {
-        float hNorm = (pos.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+        float topY = max(CLOUD_BOTTOM + 4.0, uCloudTop);
+        float hNorm = (pos.y - CLOUD_BOTTOM) / (topY - CLOUD_BOTTOM);
         if (hNorm <= 0.0 || hNorm >= 1.0) return 0.0;
         vec3 drift = vec3(uTime * 0.34 + uCloudDrift.x * 5.8, 0.0, uTime * 0.14 + uCloudDrift.y * 5.8);
         vec3 p = (pos + drift) * 0.038;
         float s = 0.55 * noise3(p) + 0.30 * noise3(M3 * p * 2.08 + vec3(3.1, 7.4, 2.3)) + 0.15 * noise3(p * 4.1 + vec3(1.9, 4.2, 6.1));
         float hProf = smoothstep(0.0, 0.14, hNorm) * smoothstep(1.0, 0.32, hNorm);
-        return smoothstep(0.32, 0.78, s + (0.38 - hNorm) * 0.24) * hProf * 0.88;
+        return smoothstep(0.32, 0.78, s + (0.38 - hNorm) * 0.24) * hProf * 0.88 * uDensityMul;
       }
 
       // 100% organic, asymmetric, multi-scale randomized cumulus ocean (ZERO egg-carton grid!)
       float sampleCloudDensity(vec3 pos, bool detailPass) {
-        float hNorm = (pos.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+        float topY = max(CLOUD_BOTTOM + 4.0, uCloudTop);
+        float hNorm = (pos.y - CLOUD_BOTTOM) / (topY - CLOUD_BOTTOM);
         if (hNorm <= 0.0 || hNorm >= 1.0) return 0.0;
 
         vec3 drift = vec3(uTime * 0.34 + uCloudDrift.x * 5.8, 0.0, uTime * 0.14 + uCloudDrift.y * 5.8);
@@ -236,7 +243,7 @@ export function createCloudOceanSky() {
 
         // Continuous lower pillow deck prevents straight top-down views from punching black holes!
         float deckFloor = smoothstep(0.0, 0.10, hNorm) * smoothstep(0.38, 0.10, hNorm) * 0.58;
-        return max(shape * hProf * 0.92, deckFloor);
+        return max(shape * hProf * 0.92, deckFloor) * uDensityMul;
       }
 
       void main() {
@@ -280,8 +287,9 @@ export function createCloudOceanSky() {
         vec3 cloudOut = hazeCol;
         float outAlpha = 0.0;
         if (rd.y < 0.008) {
+          float topY = max(CLOUD_BOTTOM + 4.0, uCloudTop);
           float effRdY = min(rd.y, -0.008);
-          float tTop = (CLOUD_TOP - ro.y) / effRdY;
+          float tTop = (topY - ro.y) / effRdY;
           float tBot = (CLOUD_BOTTOM - ro.y) / effRdY;
           float tStart = max(0.0, min(tTop, tBot));
           float tEnd = min(2800.0, max(tTop, tBot));
@@ -320,7 +328,7 @@ export function createCloudOceanSky() {
                 float sunTrans = exp(-shadowOpt);
                 float powder = 1.0 - exp(-dens * 4.2);
                 float lit = clamp((sunTrans * 0.66 + slopeDot * 0.34) * (0.62 + 0.38 * powder) * phase, 0.0, 1.0);
-                float hNorm = clamp((pos.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
+                float hNorm = clamp((pos.y - CLOUD_BOTTOM) / (topY - CLOUD_BOTTOM), 0.0, 1.0);
 
                 float shadeT = clamp(lit * 0.70 + hNorm * 0.34, 0.0, 1.0);
                 vec3 dayCol = mix(deepVal, valleyMid, smoothstep(0.05, 0.28, shadeT));
@@ -339,7 +347,7 @@ export function createCloudOceanSky() {
             }
 
             float cloudAlpha = clamp(1.0 - trans, 0.0, 1.0);
-            float distFade = 1.0 - smoothstep(380.0, 1850.0, tStart);
+            float distFade = 1.0 - smoothstep(380.0, max(420.0, 1850.0 * uDistScale), tStart);
             vec3 rawCloud = cloudAlpha > 0.01 ? (accLight / cloudAlpha) : deckFallback;
             vec3 cloudFinal = mix(hazeCol, mix(deckFallback, rawCloud, smoothstep(0.0, 0.22, cloudAlpha)), distFade);
             // Smooth atmospheric fade into sky horizon (eliminates flat stripe glitch completely!)
@@ -407,6 +415,12 @@ export function createCloudOceanSky() {
     domeMat.uniforms.uOvercast.value = amt;
   }
 
+  function setAdminParams({ densityMul, cloudTop, distScale } = {}) {
+    if (densityMul !== undefined && Number.isFinite(densityMul)) domeMat.uniforms.uDensityMul.value = Math.max(0.05, densityMul);
+    if (cloudTop !== undefined && Number.isFinite(cloudTop)) domeMat.uniforms.uCloudTop.value = cloudTop;
+    if (distScale !== undefined && Number.isFinite(distScale)) domeMat.uniforms.uDistScale.value = Math.max(0.25, distScale);
+  }
+
   function followCamera(camera) {
     domeMesh.position.copy(camera.position);
     domeMat.uniforms.uCamPos.value.copy(camera.position);
@@ -418,6 +432,7 @@ export function createCloudOceanSky() {
     setSeason,
     setOvercast,
     setQuality,
+    setAdminParams,
     followCamera,
     getStats: () => ({
       puffCount: domeMat.uniforms.uQualityLevel.value > 1.5 ? 30 : (domeMat.uniforms.uQualityLevel.value > 0.5 ? 24 : 14),

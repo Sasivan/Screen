@@ -127,6 +127,7 @@ body.panel-pinned .sun-dock {
 .dock-top-actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   pointer-events: auto;
 }
@@ -134,7 +135,74 @@ body.panel-pinned .sun-dock {
 body.panel-pinned .dock-top-actions {
   padding: 8px 10px;
   border-bottom: 1px solid rgba(22, 56, 88, 0.10);
-  justify-content: space-between;
+  justify-content: flex-end;
+}
+
+.admin-toolbar .dock-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  box-shadow: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(22, 56, 88, 0.16);
+}
+
+.admin-toolbar .dock-icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.reset-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.reset-group-btn {
+  padding: 6px 6px;
+  border: 1px solid rgba(22, 56, 88, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #163858;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.reset-group-btn:hover {
+  background: rgba(212, 74, 20, 0.12);
+  border-color: rgba(212, 74, 20, 0.38);
+  color: #b83d0d;
+}
+
+.reset-group-btn-danger {
+  grid-column: 1 / -1;
+  border-color: rgba(212, 74, 20, 0.36);
+  background: rgba(212, 74, 20, 0.10);
+  color: #a83509;
+}
+
+.reset-group-btn-danger:hover {
+  background: #d44a14;
+  color: #fff;
+}
+
+.admin-auto-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.admin-auto-row .sun-chip {
+  font-size: 9.5px;
+  padding: 4px 5px;
+}
+
+.admin-auto-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .dock-icon-btn {
@@ -199,14 +267,23 @@ body.resizing-dock .world {
 }
 
 .admin-toolbar {
+  position: sticky;
+  top: -8px;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
-  border-radius: 10px;
-  background: rgba(22, 56, 88, 0.08);
-  border: 1px solid rgba(22, 56, 88, 0.10);
+  margin: -8px -8px 2px;
+  padding: 8px 10px;
+  border-radius: 15px 15px 0 0;
+  background: rgba(232, 244, 255, 0.96);
+  border-bottom: 1px solid rgba(22, 56, 88, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+body.panel-pinned .admin-toolbar {
+  border-radius: 0;
 }
 
 .admin-tag {
