@@ -230,6 +230,27 @@ export function evaluateEnvironmentMatrix({
     starVisibility: Number(clamp01(night * (1 - overcast * 0.92) * (1 - fog * 0.85)).toFixed(3)),
   };
 
+  // 11) Night x Season x Weather Lunar Reflection Rules (hue-preserving moonlight,
+  //     distinct pink petals vs icy blue-white snow, crisp wet specular glints in rain!)
+  const nightAlbedo = sp >= 0.45
+    ? { r: 0.30, g: 0.42, b: 0.34, mood: 'spring_jade_rose' }
+    : (su >= 0.45
+        ? { r: 0.24, g: 0.44, b: 0.32, mood: 'summer_emerald' }
+        : (wi >= 0.45
+            ? { r: 0.30, g: 0.26, b: 0.28, mood: 'winter_umber' }
+            : { r: 0.38, g: 0.22, b: 0.22, mood: 'autumn_crimson' }));
+  const nightReflection = {
+    active: night > 0.35,
+    huePreserve: true,
+    mood: nightAlbedo.mood,
+    lunarAlbedoMul: { r: nightAlbedo.r, g: nightAlbedo.g, b: nightAlbedo.b },
+    pinkPetalPreserve: Number((sp >= 0.25 && wi < 0.005 ? 1.0 : 0.0).toFixed(2)),
+    snowIceColor: '#8099C7', // distinct icy silver-blue strictly for actual snow caps
+    wetLunarSpecular: Number(clamp01(night * rain * 1.15).toFixed(3)),
+    frostLunarGlint: Number(clamp01(night * frostBase * 0.85).toFixed(3)),
+    rimStrength: Number(clamp01(night * (1 - overcast * 0.75) * (1 - fog * 0.60)).toFixed(3)),
+  };
+
   return {
     ids: {
       season: s.id || 'autumn',
@@ -250,6 +271,7 @@ export function evaluateEnvironmentMatrix({
     streams,
     moss,
     skyClouds,
+    nightReflection,
   };
 }
 

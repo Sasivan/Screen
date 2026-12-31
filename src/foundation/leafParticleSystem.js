@@ -119,10 +119,11 @@ function createFallingLeafMaterial(map) {
         }
         vec3 outCol = dayCol;
         if (uNightFactor > 0.005) {
-          // Visible silver-lit crimson edges against dark midnight sky
-          vec3 moonLeaf = tex.rgb * vColor * vec3(0.32, 0.28, 0.54) * (0.34 + 0.72 * uMoonLux);
-          moonLeaf += vec3(0.28, 0.46, 0.80) * (glow * 0.24 + abs(dot(n, normalize(uSunDir))) * 0.16) * uMoonLux;
-          outCol = mix(dayCol, moonLeaf, uNightFactor);
+          // Preserve exact seasonal leaf hue under moonlight (green stays emerald, pink stays rose, autumn stays crimson!)
+          vec3 moonBase = dayCol * vec3(0.36, 0.42, 0.48) * (0.40 + 0.68 * uMoonLux);
+          vec3 rimTint = mix(dayCol, vec3(0.55, 0.68, 0.88), 0.30);
+          moonBase += rimTint * (glow * 0.14 + abs(dot(n, normalize(uSunDir))) * 0.10) * uMoonLux;
+          outCol = mix(dayCol, moonBase, uNightFactor);
         }
         gl_FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
         #include <colorspace_fragment>

@@ -1211,7 +1211,12 @@ function applySeasonAndWeather() {
   islandBase.setEnvironment(env, 0, 0, s);
   sec02Tree.setEnvironment(s, branchSnow, barkWet, env.canopy.snowCover, env.canopy.wetness, env.bark.frostRim, env.streams.freeze);
   sec03Items.setEnvironment(env, 0, 0, s);
-  sec02Tree.setDriftingVisible((sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02") && leafSystem.getState().enabled && s.leafRateMul > 0.05);
+  sec02Tree.setDriftingVisible(
+    (sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02")
+    && adminState.canopyVisible
+    && leafSystem.getState().enabled
+    && s.leafRateMul > 0.05
+  );
   // Trunk, Branches & fine skeletal winter twigs (snow pillows, frost, wet sheen, seasonal bounce!)
   classicTrunk.userData.setEnvironment?.(s, branchSnow, barkWet);
 
@@ -1252,16 +1257,20 @@ function applySeasonAndWeather() {
   fallingLeaves.mesh.visible = showLegacy && leavesOn && s.leafRateMul > 0.05;
   leafSystem.mesh.visible = showLegacy && leavesOn && s.leafRateMul > 0.05;
 
-  // Season-accurate falling leaf colors (ZERO orange autumn leaves in Spring/Summer when Match Tree is ON!)
+  // Season-accurate falling leaf colors (strictly regulates pink petals to ONLY when blossoms exist on the tree!)
   if (!matchTreeLeaves) {
     leafSystem.setSeasonTint(0.0, "#E25E18");
     fallingLeaves.setSeasonTint?.(0.0, "#E25E18");
-  } else if (s.spring >= 0.45) {
-    leafSystem.setSeasonTint(0.92, "#FFB8D2");
-    fallingLeaves.setSeasonTint?.(0.92, "#FFB8D2");
+  } else if (s.spring > 0.25 && s.winter < 0.005) {
+    // Keep single-tint pool crisp fresh spring green (per-leaf 80% green / 20% pink petals render on sec02Tree.driftMesh)
+    leafSystem.setSeasonTint(0.92, s.summer >= 0.45 ? "#4E9C2C" : "#6BB832");
+    fallingLeaves.setSeasonTint?.(0.92, s.summer >= 0.45 ? "#4E9C2C" : "#6BB832");
   } else if (s.summer >= 0.45) {
-    leafSystem.setSeasonTint(0.94, "#56A430");
-    fallingLeaves.setSeasonTint?.(0.94, "#56A430");
+    leafSystem.setSeasonTint(0.94, "#4E9C2C");
+    fallingLeaves.setSeasonTint?.(0.94, "#4E9C2C");
+  } else if (s.winter >= 0.35) {
+    leafSystem.setSeasonTint(0.88, "#8C4224");
+    fallingLeaves.setSeasonTint?.(0.88, "#8C4224");
   } else {
     leafSystem.setSeasonTint(0.0, "#6BB83C");
     fallingLeaves.setSeasonTint?.(0.0, "#6BB83C");
@@ -1319,6 +1328,7 @@ function applySeasonAndWeather() {
     envStatusEl.textContent = `${w.label} · Snow ${Math.round(snowAmt * 100)}%`;
   }
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
 
   applySunState({}, false);
   saveUserSettings();
@@ -1464,6 +1474,7 @@ function setDateFromDialPointer(e) {
   seasonCtrl.setFromEpochDays(day);
   applySeasonAndWeather();
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
 }
 yearDialCanvas?.addEventListener("pointerdown", (e) => {
   draggingYearDial = true;
@@ -1490,12 +1501,14 @@ yearDialCanvas?.addEventListener("keydown", (e) => {
   seasonCtrl.setFromEpochDays(nextDay);
   applySeasonAndWeather();
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
 });
 simSpeedBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
     worldPhysics.setOptions({ timeScaleId: btn.dataset.scale });
     applySunState({}, false);
     syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
     saveUserSettings();
   });
 });
@@ -1506,6 +1519,7 @@ simDateSlider?.addEventListener("input", () => {
   seasonCtrl.setFromEpochDays(day);
   applySeasonAndWeather();
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
 });
 
 function setLiveCycle(on) {
@@ -1531,6 +1545,7 @@ function setLiveCycle(on) {
   }
   applySeasonAndWeather();
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
   saveUserSettings();
   return { liveCycleActive, season: seasonCtrl.getState().id, weather: weatherCtrl.getState().id, locks: { ...sectionLocks } };
 }
@@ -1615,7 +1630,19 @@ function syncLeavesUI(l) {
   if (lSpawnVal) lSpawnVal.textContent = `${l.spawnRate.toFixed(2)}×`;
   if (lSizeVal) lSizeVal.textContent = `${l.leafSize.toFixed(2)}×`;
   if (lWindVal) lWindVal.textContent = `${l.windInfluence.toFixed(2)}×`;
-  if (leavesStatsEl) leavesStatsEl.textContent = `${l.drawnCount} active · ${l.maxPool} pool max`;
+  if (leavesStatsEl) {
+    const mix = sec02Tree.getDriftingLeafMix?.();
+    let mixLabel = "Gold–Red";
+    if (!l.enabled || !adminState.canopyVisible) mixLabel = "Off";
+    else if (mix?.pinkPct > 0) mixLabel = `${mix.greenPct}% Green · ${mix.pinkPct}% Pink`;
+    else if (mix?.greenPct > 50) mixLabel = "Green";
+    else if (mix?.russetPct > 50) mixLabel = "Russet";
+    else if (!matchTreeLeaves) mixLabel = "Autumn Mix";
+    const activeShown = (l.enabled && adminState.canopyVisible && seasonCtrl.getState().leafRateMul > 0.05)
+      ? (sceneMode === "classic_scene" ? l.drawnCount : (mix?.count ?? l.drawnCount))
+      : 0;
+    leavesStatsEl.textContent = `${activeShown} active · ${mixLabel}`;
+  }
 }
 // Keep floating accent leaves coupled cleanly to Leaves On/Off toggle
 leafSystem.onChange((l) => {
@@ -1624,7 +1651,7 @@ leafSystem.onChange((l) => {
   const showSec02 = sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02";
   fallingLeaves.mesh.visible = showLegacy && l.enabled && seasonCtrl.getState().leafRateMul > 0.05;
   leafSystem.mesh.visible = showLegacy && l.enabled && seasonCtrl.getState().leafRateMul > 0.05;
-  sec02Tree.setDriftingVisible(showSec02 && l.enabled && seasonCtrl.getState().leafRateMul > 0.05);
+  sec02Tree.setDriftingVisible(showSec02 && adminState.canopyVisible && l.enabled && seasonCtrl.getState().leafRateMul > 0.05);
   saveUserSettings();
 });
 function setMatchTreeLeaves(on) {
@@ -2440,6 +2467,7 @@ function animate(now) {
     }
     applySunState({ azimuth: dnStep.azimuth, elevation: dnStep.elevation });
     syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
   } else if (sunState.rotation || sunState.revolution) {
     const nextPhysics = worldPhysics.step(dt, sunState.speed);
     if (nextPhysics) {
@@ -2454,6 +2482,7 @@ function animate(now) {
       }
       applySunState({ azimuth: nextPhysics.sunAzimuth, elevation: nextPhysics.sunElevation });
       syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
     }
   }
 
@@ -2781,6 +2810,7 @@ window.__AUTUMN_SCENE__ = {
     const st = seasonCtrl.setFromEpochDays(dayOfYear);
     applySeasonAndWeather();
     syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
     qualityMgr.render();
     return { ...st, monthName: worldPhysics.getState().monthName, dayOfMonth: worldPhysics.getState().dayOfMonth };
   },
@@ -2917,6 +2947,9 @@ window.__AUTUMN_SCENE__ = {
   },
   setMatchTreeLeaves(on) {
     return setMatchTreeLeaves(on);
+  },
+  getDriftingLeafMix() {
+    return sec02Tree.getDriftingLeafMix?.() ?? null;
   },
   getGroundLeafStats() {
     return sec03Items.getGroundLeafStats();
@@ -3252,6 +3285,7 @@ sYearDay?.addEventListener("input", () => {
   if (sDayVal) sDayVal.textContent = p.monthName ? `${p.monthName} ${p.dayOfMonth}` : `Day ${d}`;
   applySeasonAndWeather();
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
   qualityMgr.render();
 });
 sWinterShed?.addEventListener("input", () => {
@@ -3424,6 +3458,9 @@ function syncTreeAdminUI(doRender = true) {
   if (treeAdmBadge) treeAdmBadge.textContent = (adminState.woodVisible && adminState.canopyVisible) ? "On" : "Part";
   sec02Tree.setWoodVisible?.(adminState.woodVisible);
   sec02Tree.setCanopyVisible?.(adminState.canopyVisible);
+  const showSec02Drifting = sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02";
+  sec02Tree.setDriftingVisible(showSec02Drifting && adminState.canopyVisible && leafSystem.getState().enabled && seasonCtrl.getState().leafRateMul > 0.05);
+  syncLeavesUI(leafSystem.getState());
   admShedAuto?.setAttribute("aria-pressed", String(adminState.shedAuto));
   if (admShedAuto) admShedAuto.textContent = adminState.shedAuto ? "Shed: Auto" : "Shed: Manual";
   admTreeAuto?.setAttribute("aria-pressed", String(adminState.treeAuto));
@@ -3748,6 +3785,7 @@ function resetSingleSection(moduleId, { batch = false } = {}) {
   if (!batch) {
     applySeasonAndWeather();
     syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
     qualityMgr.render();
   }
 }
@@ -3828,6 +3866,7 @@ function resetAllAdminSections() {
   applySeasonAndWeather();
   applySunState({ azimuth: dnSunset.azimuth, elevation: dnSunset.elevation, rotation: false, revolution: false });
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
   saveUserSettingsNow();
   qualityMgr.render();
 }
@@ -3973,6 +4012,7 @@ function applyFullSnapshot(snap) {
     applyAllAdminOverrides();
   }
   syncLiveCycleBar();
+  syncLeavesUI(leafSystem.getState());
   saveUserSettingsNow();
   qualityMgr.render();
 }

@@ -637,27 +637,60 @@ function createMapleFoliageMaterial(map, alphaTest, flutterAmp, groupPhase, grou
           // Clear winter clings warm weathered bronze-russet leaves; snow white comes STRICTLY from uSnowCover!
           col = mix(autumnCol, russetLate, clamp(uSeasonWinter * 0.92, 0.0, 0.92));
         }
+        // Save true pre-snow, pre-rain botanical color so moonlight preserves each season's EXACT hue!
+        // (Spring green stays emerald-jade, pink blossoms stay soft rose-pink — NEVER white snow!)
+        vec3 leafHue = col;
+        float appliedSnow = 0.0;
+
         // Snowfall attaches organically to leaf tops & curled rims in ANY season!
         if (uSnowCover > 0.005) {
           float snowNoise = fract(sin(dot(vUv * 9.5 + vInstSeed * 17.3, vec2(12.9898, 78.233))) * 43758.5453);
           float topCap = smoothstep(0.18, 0.74, n.y * 0.68 + vUv.y * 0.42) * smoothstep(0.24, 0.88, vLobeRadial + snowNoise * 0.22);
           float flakeRim = smoothstep(0.56, 0.92, snowNoise * 0.55 + vUv.y * 0.45) * uSnowCover;
-          float sAmt = clamp(max(topCap * uSnowCover * 0.82, flakeRim * 0.38), 0.0, 0.84);
-          col = mix(col, vec3(0.95, 0.98, 1.0), sAmt);
+          appliedSnow = clamp(max(topCap * uSnowCover * 0.82, flakeRim * 0.38), 0.0, 0.84);
+          col = mix(col, vec3(0.95, 0.98, 1.0), appliedSnow);
         }
         // Rainwater saturates foliage pigment & beads glossy specular raindrops in ANY season!
+        float dropBead = 0.0;
+        float wetSpec = 0.0;
         if (uRainWetness > 0.005) {
           vec2 dropCell = floor(vUv * 10.0 + vInstSeed * 23.0);
           vec2 dropF = fract(vUv * 10.0 + vInstSeed * 23.0) - 0.5;
           float dropRnd = fract(sin(dot(dropCell, vec2(41.7, 97.3))) * 43758.5453);
-          float dropBead = dropRnd > 0.68 ? smoothstep(0.24, 0.04, length(dropF)) : 0.0;
-          float wetSpec = pow(max(0.0, dot(reflect(-sunDir, n), viewDir)), 18.0) * 0.34;
+          dropBead = dropRnd > 0.68 ? smoothstep(0.24, 0.04, length(dropF)) : 0.0;
+          wetSpec = pow(max(0.0, dot(reflect(-sunDir, n), viewDir)), 18.0) * 0.34;
           col = col * (1.0 - uRainWetness * 0.24) + vec3(0.80, 0.90, 1.0) * (wetSpec + dropBead * 0.42) * uRainWetness;
         }
         if (uNightFactor > 0.005) {
-          vec3 moonBase = mix(vec3(0.012, 0.007, 0.020), col * vec3(0.24, 0.11, 0.18), 0.78);
-          float mEdge = pow(smoothstep(0.45, 1.0, sunMix), 2.2) * pow(smoothstep(0.55, 1.0, vLobeRadial), 2.4);
-          col = mix(col, moonBase * (0.28 + 0.75 * uMoonLux) + vec3(0.06, 0.10, 0.20) * mEdge * uMoonLux, uNightFactor);
+          // True hue-preserving Purkinje moonlight (NO red bias that turned green leaves into autumn!):
+          //   - Autumn keeps rich crimson-amber warmth
+          //   - Spring/Summer green stays unmistakably emerald-jade
+          //   - Spring pink blossoms stay delicate moonlit rose-pink (clearly distinct from icy blue-white snow!)
+          //   - Real snow caps reflect cool icy silver-blue; wet rain leaves catch sharp lunar specular glints!
+          float moonScale = 0.34 + 0.68 * uMoonLux;
+          float isAutumn = clamp(uSeasonAutumn * (1.0 - max(uSeasonSpring, uSeasonSummer)), 0.0, 1.0);
+          float isPinkPetal = smoothstep(0.08, 0.28, (leafHue.r - leafHue.g)) * smoothstep(0.02, 0.16, leafHue.b - leafHue.g * 0.65) * uSeasonSpring;
+          vec3 moonBalance = mix(vec3(0.30, 0.36, 0.38), vec3(0.38, 0.22, 0.22), isAutumn * 0.65);
+          vec3 moonLeaf = leafHue * moonBalance * moonScale;
+          // Deepen pink blossom saturation slightly under silver moonlight so petals NEVER wash out white like snow!
+          vec3 roseMoon = vec3(leafHue.r * 0.44, leafHue.g * 0.20, leafHue.b * 0.32) * moonScale;
+          moonLeaf = mix(moonLeaf, roseMoon, clamp(isPinkPetal, 0.0, 1.0));
+          // Slightly lift pure green channels so green canopy reads clearly emerald/jade under Full Moon
+          float greenDom = smoothstep(0.03, 0.18, leafHue.g - max(leafHue.r, leafHue.b) * 0.85);
+          moonLeaf = mix(moonLeaf, leafHue * vec3(0.24, 0.44, 0.32) * moonScale, greenDom * 0.85);
+          // Separate crisp icy blue-white strictly for ACTUAL snow caps (not blossoms!)
+          vec3 moonSnow = vec3(0.50, 0.60, 0.78) * moonScale;
+          vec3 moonCol = mix(moonLeaf, moonSnow, appliedSnow);
+          // Gentle hue-matched lunar rim reflection (never washes pink into white!)
+          float mEdge = pow(smoothstep(0.45, 1.0, sunMix), 2.2) * pow(smoothstep(0.52, 1.0, vLobeRadial), 2.2);
+          vec3 rimTint = mix(leafHue * 1.15, vec3(0.52, 0.64, 0.86), 0.28 + appliedSnow * 0.55);
+          moonCol += rimTint * mEdge * 0.12 * uMoonLux * (1.0 - uRainWetness * 0.25);
+          // Cool silver lunar reflection on wet raindrops & soaked leaf surfaces
+          if (uRainWetness > 0.005) {
+            moonCol = moonCol * (1.0 - uRainWetness * 0.18)
+                    + vec3(0.42, 0.56, 0.80) * (wetSpec * 1.35 + dropBead * 0.52) * uRainWetness * moonScale;
+          }
+          col = mix(col, moonCol, uNightFactor);
         }
 
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -1179,7 +1212,7 @@ export function createAutumnMapleSec02({
   const cLeafC = new THREE.Color();
   const cLeafD = new THREE.Color();
   const cSpLime = new THREE.Color('#6BB832');
-  const cSpPink = new THREE.Color('#D47A96');
+  const cSpPink = new THREE.Color('#DE86A2');
   const cSuGreen = new THREE.Color('#2E8A22');
   const cOliveMid = new THREE.Color('#969222');
   const cGoldMid = new THREE.Color('#E8A622');
@@ -1187,6 +1220,7 @@ export function createAutumnMapleSec02({
   const cBronzeBud = new THREE.Color('#7C6B28');
   let matchTreeColors = true;
   let lastLeafSeason = { spring: 0, summer: 0, autumn: 1, winter: 0 };
+  let lastLeafMixStats = { mode: 'autumn', greenPct: 0, pinkPct: 0, autumnPct: 100, russetPct: 0 };
 
   const updateDriftingLeafColors = () => {
     const s = lastLeafSeason;
@@ -1194,44 +1228,96 @@ export function createAutumnMapleSec02({
     const su = s.summer || 0;
     const au = s.autumn ?? 1;
     const wi = s.winter || 0;
+
+    // Strict pink-blossom regulation: pink petals drop ONLY when blossoms actually exist on the tree!
+    //   - Peak Spring (sp > 0.25, no winter): up to ~20% crisp blush-pink, ~80% fresh green
+    //   - Spring -> Summer (May): fades cleanly to 0% pink as blossoms drop before green summer
+    //   - Winter / Feb buds / Summer / Autumn / Nov: strictly 0% pink!
+    let pinkThreshold = 2.0; // > 1.0 means zero leaves become pink
+    if (matchTreeColors && sp > 0.25 && wi < 0.005) {
+      const springPresence = THREE.MathUtils.smoothstep(sp, 0.25, 0.85);
+      const summerFade = su > 0.005 ? (1.0 - THREE.MathUtils.smoothstep(su, 0.0, 0.50)) : 1.0;
+      const blossomShare = 0.20 * springPresence * summerFade;
+      if (blossomShare > 0.01) pinkThreshold = 1.0 - blossomShare;
+    }
+
+    let pinkCount = 0;
+    let greenCount = 0;
+    let autumnCount = 0;
+    let russetCount = 0;
+
     for (let i = 0; i < driftingCount; i++) {
       const p = driftData[i];
       if (!matchTreeColors) {
         sampleLeftToRightGradient(p.gradT, cTmp);
         driftMesh.setColorAt(i, cTmp);
+        autumnCount++;
         continue;
       }
       sampleLeftToRightGradient(p.gradT, cLeafA);
-      // Mirror the exact canopy shader's clean botanical transitions (ZERO chalky white washes!)
-      const useBlossom = sp > 0.35 && p.blossomBias > 0.66;
-      cLeafB.copy(cSpLime).lerp(cSpPink, useBlossom ? 0.72 * sp : 0.0);
+      const isBlossomPetal = p.blossomBias >= pinkThreshold;
+
       if (sp > 0.005 && su > 0.005) {
-        const mat = THREE.MathUtils.smoothstep(su * 1.15, p.turnWave - 0.22, p.turnWave + 0.22);
-        cTmp.copy(cSpLime).lerp(cSuGreen, mat);
-        if (p.blossomBias > 0.68) cTmp.lerp(cSpPink, (1.0 - THREE.MathUtils.smoothstep(su, 0.0, 0.55)) * 0.5);
+        // May: Spring -> Summer (blossoms fade out completely before mid-May)
+        if (isBlossomPetal) {
+          cTmp.copy(cSpPink);
+          pinkCount++;
+        } else {
+          const mat = THREE.MathUtils.smoothstep(su * 1.15, p.turnWave - 0.22, p.turnWave + 0.22);
+          cTmp.copy(cSpLime).lerp(cSuGreen, mat);
+          greenCount++;
+        }
       } else if (su > 0.005 && au > 0.005) {
+        // August: Emerald -> Olive -> Gold -> Autumn (ZERO pink!)
         const prog = THREE.MathUtils.smoothstep(au * 1.18, (1.0 - p.turnWave) - 0.22, (1.0 - p.turnWave) + 0.22);
         cLeafC.copy(cSuGreen).lerp(cOliveMid, THREE.MathUtils.smoothstep(prog, 0.0, 0.38));
         cLeafD.copy(cLeafC).lerp(cGoldMid, THREE.MathUtils.smoothstep(prog, 0.26, 0.66));
         cTmp.copy(cLeafD).lerp(cLeafA, THREE.MathUtils.smoothstep(prog, 0.56, 1.0));
+        if (prog < 0.45) greenCount++;
+        else autumnCount++;
       } else if (au > 0.005 && wi > 0.005) {
+        // November: Autumn -> Russet (ZERO pink!)
         const prog = THREE.MathUtils.smoothstep(wi * 1.15, p.turnWave - 0.22, p.turnWave + 0.22);
         cTmp.copy(cLeafA).lerp(cRusset, prog * 0.90);
+        if (prog > 0.5) russetCount++;
+        else autumnCount++;
       } else if (wi > 0.005 && sp > 0.005) {
+        // February: Russet remnants -> Bronze buds -> Fresh lime (NO pink blossoms on winter buds!)
         const bud = THREE.MathUtils.smoothstep(sp * 1.18, p.turnWave - 0.24, p.turnWave + 0.24);
         cLeafC.copy(cRusset).lerp(cBronzeBud, THREE.MathUtils.smoothstep(bud, 0.0, 0.42));
         cTmp.copy(cLeafC).lerp(cSpLime, THREE.MathUtils.smoothstep(bud, 0.32, 1.0));
+        if (bud > 0.55) greenCount++;
+        else russetCount++;
       } else if (sp > 0.005) {
-        cTmp.copy(cLeafA).lerp(cLeafB, sp);
+        if (isBlossomPetal) {
+          cTmp.copy(cSpPink);
+          pinkCount++;
+        } else {
+          cLeafB.copy(cSpLime);
+          cTmp.copy(cLeafA).lerp(cLeafB, sp);
+          greenCount++;
+        }
       } else if (su > 0.005) {
         cTmp.copy(cLeafA).lerp(cSuGreen, su);
+        greenCount++;
       } else if (wi > 0.005) {
         cTmp.copy(cLeafA).lerp(cRusset, wi * 0.92);
+        russetCount++;
       } else {
         cTmp.copy(cLeafA);
+        autumnCount++;
       }
       driftMesh.setColorAt(i, cTmp);
     }
+    const tot = Math.max(1, driftingCount);
+    lastLeafMixStats = {
+      mode: !matchTreeColors ? 'manual' : (pinkCount > 0 ? 'spring_blossom' : (greenCount > Math.max(autumnCount, russetCount) ? 'green' : (russetCount > autumnCount ? 'russet' : 'autumn'))),
+      count: driftingCount,
+      greenPct: Math.round((greenCount / tot) * 100),
+      pinkPct: Math.round((pinkCount / tot) * 100),
+      autumnPct: Math.round((autumnCount / tot) * 100),
+      russetPct: Math.round((russetCount / tot) * 100),
+    };
     if (driftMesh.instanceColor) driftMesh.instanceColor.needsUpdate = true;
   };
 
@@ -1252,7 +1338,7 @@ export function createAutumnMapleSec02({
       scale: 0.72 + rand() * 0.62,
       gradT,
       turnWave: rand(),
-      blossomBias: rand(),
+      blossomBias: (i * 0.6180339887) % 1,
     };
     driftData.push(p);
     dummy.position.set(p.x, p.y, p.z);
@@ -1374,6 +1460,9 @@ export function createAutumnMapleSec02({
         m.uniforms.uNightFactor.value = nightFactor;
         m.uniforms.uMoonLux.value = moonLux;
       }
+      // Keep drifting leaves naturally dimmed under moonlight while preserving their exact seasonal hue!
+      const dLum = THREE.MathUtils.lerp(1.0, 0.30 + 0.36 * moonLux, nightFactor);
+      driftMat.color.setRGB(dLum * THREE.MathUtils.lerp(1.0, 0.90, nightFactor), dLum, dLum * THREE.MathUtils.lerp(1.0, 1.08, nightFactor));
     },
     setEnvironment(seasonState, barkSnow = 0, barkWet = 0, canopySnow = barkSnow, canopyWet = barkWet, barkFrost = 0, iceFreeze = 0) {
       if (barkMat.userData.uSnowCover) barkMat.userData.uSnowCover.value = barkSnow;
@@ -1401,12 +1490,14 @@ export function createAutumnMapleSec02({
         autumn: seasonState.autumn ?? 1,
         winter: seasonState.winter || 0,
       };
-      driftMat.color.set('#FFFFFF');
       updateDriftingLeafColors();
     },
     setMatchTreeLeaves(on) {
       matchTreeColors = Boolean(on);
       updateDriftingLeafColors();
+    },
+    getDriftingLeafMix() {
+      return { ...lastLeafMixStats, visible: driftMesh.visible };
     },
     dispose() {
       mergedWoodGeo.dispose();

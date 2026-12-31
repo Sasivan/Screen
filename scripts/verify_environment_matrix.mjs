@@ -88,6 +88,21 @@ check(sprFogRise.streams.mistOpacityMul > autClearNoon.streams.mistOpacityMul, '
 check(autClearNight.skyClouds.starVisibility > 0.8, 'Clear night must show stars');
 check(autStormNight.skyClouds.starVisibility < 0.35, 'Windstorm night must obscure stars');
 
+// 4) Night x Season x Weather lunar reflection invariants (hue preservation + wet specular + snow separation)
+for (const sId of ['spring', 'summer', 'autumn', 'winter']) {
+  const nClear = byKey.get(`${sId}__clear__night`);
+  const nRain = byKey.get(`${sId}__heavy_rain__night`);
+  const nSnow = byKey.get(`${sId}__heavy_snow__night`);
+  check(nClear.nightReflection?.huePreserve === true, `${sId} clear night must preserve leaf hue`);
+  check(nRain.nightReflection?.wetLunarSpecular > 0.9, `${sId} heavy_rain night must enable wet lunar specular glints`);
+  check(nSnow.nightReflection?.rimStrength < nClear.nightReflection?.rimStrength, `${sId} heavy_snow night must diffuse lunar rim vs clear`);
+}
+check(byKey.get('summer__clear__night').nightReflection.lunarAlbedoMul.g > byKey.get('summer__clear__night').nightReflection.lunarAlbedoMul.r, 'Summer night moonlight must keep green > red (no autumn shift!)');
+check(byKey.get('spring__clear__night').nightReflection.lunarAlbedoMul.g > byKey.get('spring__clear__night').nightReflection.lunarAlbedoMul.r, 'Spring night moonlight must keep green > red (no autumn shift!)');
+check(byKey.get('spring__clear__night').nightReflection.pinkPetalPreserve === 1.0, 'Spring night must preserve pink petals separately from snow');
+check(byKey.get('winter__clear__night').nightReflection.pinkPetalPreserve === 0.0, 'Winter night must have zero pink petal preserve');
+check(byKey.get('autumn__clear__night').nightReflection.lunarAlbedoMul.r > byKey.get('autumn__clear__night').nightReflection.lunarAlbedoMul.g, 'Autumn night must keep warm crimson red > green');
+
 console.log(JSON.stringify({
   totalScenariosTested: perms.length,
   calendarDays: totalDays,
