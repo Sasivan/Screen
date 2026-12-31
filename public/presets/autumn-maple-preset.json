@@ -12,11 +12,11 @@
     "maxPolarAngle": 2.26
   },
   "sun": {
-    "azimuth": -56,
-    "elevation": 34,
-    "intensity": 1.0,
-    "warmth": 0,
-    "exposure": 1.08,
+    "azimuth": -28,
+    "elevation": 64,
+    "intensity": 1.15,
+    "warmth": -4,
+    "exposure": 1.06,
     "shadows": true,
     "speed": 1.0,
     "rotation": false,

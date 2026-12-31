@@ -29,6 +29,10 @@ export function createSkyboxAndClouds() {
       uStarVis: { value: 0.0 },
       uLightRays: { value: 0.0 },
       uOvercast: { value: 0.0 },
+      uSeasonSpring: { value: 0.0 },
+      uSeasonSummer: { value: 0.0 },
+      uSeasonAutumn: { value: 1.0 },
+      uSeasonWinter: { value: 0.0 },
       uCloudDrift: { value: new THREE.Vector2(0, 0) },
     },
     vertexShader: `
@@ -53,6 +57,10 @@ export function createSkyboxAndClouds() {
       uniform float uStarVis;
       uniform float uLightRays;
       uniform float uOvercast;
+      uniform float uSeasonSpring;
+      uniform float uSeasonSummer;
+      uniform float uSeasonAutumn;
+      uniform float uSeasonWinter;
       uniform vec2 uCloudDrift;
       varying vec3 vWorldDir;
 
@@ -127,25 +135,28 @@ export function createSkyboxAndClouds() {
         return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
       }
 
-      // Crisp billowing cauliflower density built from real rounded Worley puffs + fine FBM erosion!
+      // Smaller, more numerous, varied & continuously morphing sky cumulus cloudlets!
+      // Reacts smoothly to both wind drift vector AND seasonal coverage/climate!
       float cloudField(vec3 dir, float h, float t) {
-        vec3 p = rotY(dir, -(t * 0.0045 + uCloudDrift.x * 0.06));
-        vec3 drift = vec3(t * 0.004 + uCloudDrift.x * 0.14, 0.0, uCloudDrift.y * 0.14);
+        vec3 flow = vec3(uCloudDrift.x * 0.24 + t * 0.014, t * 0.004, uCloudDrift.y * 0.24 + t * 0.007);
+        vec3 p = rotY(dir, -(uCloudDrift.x * 0.045 + t * 0.003));
 
-        // Fine realistic multi-scale Worley puffs -> authentic scalloped cauliflower cotton tufts!
-        float macroPuff = worleyPuff(vec3(p.x * 7.8, p.y * 10.5, p.z * 7.8) + drift);
-        float midPuff   = worleyPuff(vec3(p.x * 16.5, p.y * 22.0, p.z * 16.5) + vec3(3.1, 1.7, 5.2) + drift * 1.4);
-        float fbmErode  = fbm3(p * 24.0 + vec3(7.4, 2.3, 4.9) + drift * 1.8);
-        float puffShape = macroPuff * 0.52 + midPuff * 0.28 + fbmErode * 0.34;
+        // Higher spatial frequencies -> many smaller sculpted puffs instead of 2 giant blobs!
+        float macroPuff = worleyPuff(vec3(p.x * 13.8, p.y * 18.0, p.z * 13.8) + flow);
+        float midPuff   = worleyPuff(vec3(p.x * 26.5, p.y * 34.0, p.z * 26.5) + vec3(3.1, 1.7, 5.2) + flow * 1.48);
+        float fbmErode  = fbm3(p * 34.0 + vec3(7.4, 2.3, 4.9) + flow * 1.9);
+        float puffShape = macroPuff * 0.50 + midPuff * 0.30 + fbmErode * 0.30;
 
-        // Clean isolated weather clusters (~65% clear electric blue sky, ~35% crisp sculpted clouds!)
-        float weather = fbm3(vec3(p.x * 2.8, p.y * 3.6, p.z * 2.8) + vec3(1.8, 0.4, 6.2));
-        float leftBank = smoothstep(0.45, 0.88, dot(normalize(vec3(p.x, 0.0, p.z)), normalize(vec3(-0.78, 0.0, -0.62)))) * smoothstep(0.52, 0.08, h);
-        float altWeight = mix(0.58, 0.32, smoothstep(0.06, 0.46, h)) * smoothstep(-0.02, 0.05, h) * (1.0 - smoothstep(0.60, 0.86, h));
-        float baseFlat = smoothstep(0.03, 0.13, h);
+        // Multi-scale drifting weather patches create diverse scattered cloudlets across 360°!
+        float weatherA = fbm3(vec3(p.x * 4.4, p.y * 5.2, p.z * 4.4) + flow * 0.42 + vec3(1.8, 0.4, 6.2));
+        float weatherB = fbm3(vec3(p.x * 8.6, p.y * 9.8, p.z * 8.6) - flow * 0.28 + vec3(5.2, 2.1, 1.4));
+        float weather = weatherA * 0.68 + weatherB * 0.32;
 
-        float env = smoothstep(0.44, 0.72, weather + leftBank * 0.22) * (altWeight + leftBank * 0.16) * (0.68 + 0.32 * baseFlat);
-        return puffShape * env * 2.15;
+        // Season-reactive cloud coverage (Spring airy, Summer scattered, Autumn crisp, Winter fuller)
+        float covShift = uSeasonWinter * 0.08 + uOvercast * 0.16 + uSeasonSummer * 0.03 - uSeasonSpring * 0.02;
+        float altWeight = smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.58, 0.90, h));
+        float env = smoothstep(0.39 - covShift, 0.62 - covShift * 0.5, weather) * altWeight;
+        return puffShape * env * 1.72;
       }
 
       void main() {
@@ -248,44 +259,49 @@ export function createSkyboxAndClouds() {
         vec3 cirrusCol = mix(mix(vec3(0.86, 0.96, 1.0), uSunColor, 0.16), vec3(0.42, 0.56, 0.78) * (0.45 + 0.55 * uMoonLux), uNightFactor);
         sky = mix(sky, cirrusCol, cirrusMask * mix(0.62, 0.34, uNightFactor));
 
-        // 3) 3D Worley-Puff Cumulus Clouds lit by active primary body (Sun by day, Moon by night!)
-        if (h > -0.04) {
+        // 3) Smaller Scattered Soft-Cotton Cumulus Clouds lit by Sun/Moon & Season!
+        if (h > -0.02) {
           float d = cloudField(dir, h, uTime);
-          float alpha = smoothstep(0.32, 0.37, d);
+          float alpha = smoothstep(0.28, 0.42, d) * 0.88;
           if (alpha > 0.004) {
             vec3 lightDir = normalize(mix(sunDir, moonDir, uNightFactor));
-            float sStep1 = cloudField(normalize(dir + lightDir * 0.022), h + lightDir.y * 0.022, uTime);
-            float sStep2 = cloudField(normalize(dir + lightDir * 0.052), h + lightDir.y * 0.052, uTime);
-            float sStep3 = cloudField(normalize(dir + lightDir * 0.095), h + lightDir.y * 0.095, uTime);
-            float opticalDepth = max(0.0, (sStep1 + sStep2 + sStep3) * 0.333 - d + 0.04);
+            float sStep1 = cloudField(normalize(dir + lightDir * 0.020), h + lightDir.y * 0.020, uTime);
+            float sStep2 = cloudField(normalize(dir + lightDir * 0.048), h + lightDir.y * 0.048, uTime);
+            float opticalDepth = max(0.0, (sStep1 + sStep2) * 0.5 - d + 0.03);
 
-            float trans = exp(-opticalDepth * 7.8);
-            float heightLit = smoothstep(0.02, 0.28, h) * 0.32;
-            float litAmt = clamp(trans * 0.88 + heightLit, 0.0, 1.0);
+            float trans = exp(-opticalDepth * 7.2);
+            float heightLit = smoothstep(0.04, 0.30, h) * 0.20;
+            float litAmt = clamp(trans * 0.86 + heightLit, 0.0, 1.0);
 
             float sunsetWarmth = 1.0 - clamp((uSunElev - 0.1) / 0.55, 0.0, 1.0);
-            vec3 brightTop = mix(vec3(1.0, 1.0, 0.992), uSunColor, 0.10 + sunsetWarmth * 0.30);
-            vec3 midShade  = mix(vec3(0.84, 0.92, 0.995), vec3(0.95, 0.86, 0.84), sunsetWarmth * 0.30);
-            vec3 deepShade = mix(vec3(0.60, 0.78, 0.96), vec3(0.82, 0.68, 0.78), sunsetWarmth * 0.38);
+            vec3 brightTop = mix(vec3(0.95, 0.97, 0.99), uSunColor, 0.08 + sunsetWarmth * 0.24);
+            vec3 midShade  = mix(vec3(0.75, 0.84, 0.94), vec3(0.88, 0.79, 0.78), sunsetWarmth * 0.26);
+            vec3 deepShade = mix(vec3(0.50, 0.65, 0.84), vec3(0.70, 0.60, 0.70), sunsetWarmth * 0.32);
+
+            // Subtle seasonal palette tint on upper sky cloudlets
+            brightTop = mix(brightTop, vec3(0.88, 0.92, 0.97), uSeasonWinter * 0.55);
+            deepShade = mix(deepShade, vec3(0.46, 0.56, 0.70), uSeasonWinter * 0.50);
+            brightTop = mix(brightTop, vec3(0.98, 0.96, 0.92), uSeasonAutumn * 0.22);
 
             // Cool silver-blue moonlit cloud palette at night scaled by real lunar phase!
-            vec3 mTop = mix(vec3(0.06, 0.10, 0.20), vec3(0.56, 0.69, 0.90), uMoonLux);
-            vec3 mMid = mix(vec3(0.03, 0.06, 0.13), vec3(0.20, 0.31, 0.50), uMoonLux);
+            vec3 mTop = mix(vec3(0.06, 0.10, 0.20), vec3(0.52, 0.65, 0.86), uMoonLux);
+            vec3 mMid = mix(vec3(0.03, 0.06, 0.13), vec3(0.18, 0.29, 0.48), uMoonLux);
             vec3 mDeep = vec3(0.015, 0.030, 0.075);
 
             brightTop = mix(brightTop, mTop, uNightFactor);
             midShade = mix(midShade, mMid, uNightFactor);
             deepShade = mix(deepShade, mDeep, uNightFactor);
 
-            vec3 cloudCol = mix(deepShade, midShade, smoothstep(0.0, 0.55, litAmt));
-            cloudCol = mix(cloudCol, brightTop, smoothstep(0.45, 0.92, litAmt));
+            vec3 cloudCol = mix(deepShade, midShade, smoothstep(0.0, 0.56, litAmt));
+            cloudCol = mix(cloudCol, brightTop, smoothstep(0.46, 0.94, litAmt));
 
-            float edgeThin = 1.0 - smoothstep(0.42, 0.68, d);
+            // Tamed matte cotton edge glow (less shiny/harsh than before!)
+            float edgeThin = 1.0 - smoothstep(0.40, 0.66, d);
             float activeDot = mix(sd, md, uNightFactor);
-            float silverShine = pow(activeDot, 3.0) * edgeThin * 0.32 + edgeThin * litAmt * 0.12;
-            cloudCol += mix(vec3(1.0), uSunColor, 0.45) * silverShine * mix(1.0, 0.35 + 0.65 * uMoonLux, uNightFactor);
+            float silverShine = pow(activeDot, 4.0) * edgeThin * 0.10 + edgeThin * litAmt * 0.05;
+            cloudCol += mix(vec3(1.0), uSunColor, 0.35) * silverShine * mix(1.0, 0.30 + 0.55 * uMoonLux, uNightFactor);
 
-            float horFade = smoothstep(-0.04, 0.02, h);
+            float horFade = smoothstep(-0.02, 0.08, h);
             sky = mix(sky, clamp(cloudCol, 0.0, 1.0), alpha * horFade);
           }
         }
@@ -320,6 +336,14 @@ export function createSkyboxAndClouds() {
 
   group.userData.setOvercast = (amt) => {
     skyMat.uniforms.uOvercast.value = amt;
+  };
+
+  group.userData.setSeason = (s) => {
+    if (!s) return;
+    skyMat.uniforms.uSeasonSpring.value = s.spring || 0;
+    skyMat.uniforms.uSeasonSummer.value = s.summer || 0;
+    skyMat.uniforms.uSeasonAutumn.value = s.autumn ?? 1;
+    skyMat.uniforms.uSeasonWinter.value = s.winter || 0;
   };
 
   group.userData.setCelestial = (physics, sunColor, rayStrength = 0.0) => {

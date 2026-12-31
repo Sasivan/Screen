@@ -229,6 +229,173 @@ button:focus-visible {
   overflow: hidden;
 }
 
+.live-start-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+}
+
+.sim-start-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(22, 108, 178, 0.35);
+  border-radius: 9px;
+  background: linear-gradient(135deg, #1b78ca, #155da0);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(21, 93, 160, 0.28);
+  transition: transform 120ms ease, filter 140ms ease, background 180ms ease;
+}
+
+.sim-start-btn:hover {
+  filter: brightness(1.06);
+}
+
+.sim-start-btn:active {
+  transform: scale(0.98);
+}
+
+.sim-start-btn[aria-pressed="true"] {
+  border-color: rgba(186, 62, 12, 0.45);
+  background: linear-gradient(135deg, #e56a1b, #c23e12);
+  box-shadow: 0 4px 12px rgba(194, 62, 18, 0.32);
+}
+
+.sim-icon-play {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+
+.sim-live-status {
+  margin: 0;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: center;
+  color: #264f75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sim-date-slider {
+  margin-top: 2px;
+}
+
+.sim-speed-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.sim-speed-btn {
+  height: 23px;
+  padding: 0 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(36, 96, 150, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #1d466b;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.sim-speed-btn:hover {
+  background: #fff;
+}
+
+.sim-speed-btn.is-active {
+  background: #1c78c8;
+  border-color: #1260a6;
+  color: #fff;
+}
+
+.year-dial-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 2px 0 0;
+}
+
+#year-dial-canvas {
+  width: 132px;
+  height: 132px;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 50%;
+}
+
+#year-dial-canvas:active {
+  cursor: grabbing;
+}
+
+.time-scale-row-5 {
+  grid-template-columns: repeat(5, 1fr) !important;
+}
+
+.lock-pill {
+  width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(28, 120, 200, 0.28);
+  background: rgba(28, 120, 200, 0.12);
+  color: #14538b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.lock-pill[aria-pressed="true"] {
+  border-color: rgba(190, 74, 16, 0.45);
+  background: rgba(226, 102, 26, 0.18);
+  color: #a43808;
+}
+
+.wind-el-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+}
+
+.wind-el-btn {
+  height: 22px;
+  padding: 0 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(36, 96, 150, 0.22);
+  background: rgba(255, 255, 255, 0.65);
+  color: #365c7e;
+  font-size: 8.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wind-el-btn.is-active {
+  background: #1c78c8;
+  border-color: #1260a6;
+  color: #fff;
+}
+
 .module-header {
   display: flex;
   align-items: center;
@@ -583,7 +750,10 @@ button:focus-visible {
 }
 
 .leaf-preset,
-.wind-preset {
+.wind-preset,
+.grass-style-btn,
+.grass-tex-btn,
+.grass-area-btn {
   height: 24px;
   padding: 0 3px;
   border-radius: 7px;
@@ -598,12 +768,18 @@ button:focus-visible {
 }
 
 .leaf-preset:hover,
-.wind-preset:hover {
+.wind-preset:hover,
+.grass-style-btn:hover,
+.grass-tex-btn:hover,
+.grass-area-btn:hover {
   background: #fff;
 }
 
 .leaf-preset.is-active,
-.wind-preset.is-active {
+.wind-preset.is-active,
+.grass-style-btn.is-active,
+.grass-tex-btn.is-active,
+.grass-area-btn.is-active {
   background: #1c78c8;
   border-color: #1260a6;
   color: #fff;

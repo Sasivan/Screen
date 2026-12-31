@@ -31,23 +31,36 @@ Every new or updated element (celestial bodies, sky, clouds, weather, water, fog
 
 Every existing and **every future 3D element** must define how it responds across the unified **Revolution → Month → Season → Weather** pipeline (`worldPhysics.js` + `seasonController.js` + `weatherController.js`):
 
-| Element | Spring (Mar–May) | Summer (Jun–Aug) | Autumn (Sep–Nov, Ref) | Winter (Dec–Feb) | Rain / Snow / Fog / Windstorm |
-|---------|------------------|------------------|-----------------------|------------------|-------------------------------|
-| **Canopy Foliage** | Fresh lime-emerald + blossom tips | Dense deep emerald (`100%`) | Exact original gold/vermilion/crimson | **Deciduous shedding (~90% dropped via `aInstSeed`, zero deletion)** | Top snow caps; wet sheen on rain; strong wind sway |
-| **Trunk, Branches & Twigs** | Fresh damp bark + green bounce | Rich warm bark + green bounce | Exact original warm bark + orange bounce | Frosted cool bark + silver-blue bounce | **Upward snow caps**; darkened glossy wet bark in rain |
-| **Boulders & Pebbles** | Subtle green moss on top facets | Subtle moss | Exact sandstone ochre | Crisp top snow caps | Darkened wet stone + lower roughness in rain |
-| **Short & Tall Grass** | Fresh bright green | Lush emerald | Golden-amber dry grass | Frosted white tips, drooping lower | Wet darkening & downward droop in heavy rain/snow |
-| **Terrain** | Green spring meadow | Deep summer meadow | Exact burnt-sienna earth texture | Smooth white snow blanket | Darker damp ground in rain; dynamic snow build/melt |
-| **Fallen Leaf Carpet** | Hidden (clean meadow) | Hidden (clean meadow) | Full copper-crimson carpet | Buried under snow | N/A |
-| **Falling Leaves** | Pink blossoms (`#FFB8D2`) | Reduced green leaves (`#56A430`) | Full blazing orange/red/gold | Hidden (`0` leaves; snowflakes fall) | Boosted in windstorm; wind-coupled trajectories |
-| **Weather Particles** | Optional blossoms | Clear / rain / storm | Clear / fog / rain / windstorm | Snow / heavy snow / fog | Bounded GPU pools (`40%` on Low); day/night lit |
+| Element | Peak Spring (Mar–Apr, 61d) | Peak Summer (Jun–Jul, 61d) | Peak Autumn (Sep–Oct, 61d, Ref) | Peak Winter (Dec–Jan, 62d) | 1-Month Gradual Transitions (Feb, May, Aug, Nov) |
+|---------|----------------------------|----------------------------|----------------------------------|----------------------------|--------------------------------------------------|
+| **Canopy Foliage** (`Sec 02` & Legacy) | Fresh lime-emerald + soft blush-rose tips (never clipped white) | Dense deep emerald (`100%`) | Exact original gold/vermilion/crimson | **Gradual whole-winter `winterShed`: Nov `0→34%`, Dec–Jan 18 `34→92%`, brief bare peak ONLY Jan 19–25 (~6 days), Feb buds `78→0%`** | **Per-leaf `aInstSeed` mixing!** Zero unprompted white leaves in Nov/Feb/May; **Snow attaches & Rain beads droplets in ANY season** |
+| **Trunk, Branches, Twigs & Hanging Cliff Roots** | Damp olive-emerald moss on lower roots & upper forks + pale lichen patches | Weathered grey-brown bark with cool shaded crevice moss & lichen | **Default approved warm grey-brown bark (100% untouched in clear Autumn)** | Cool slate bark + rime frost ridges + clumped snow pillows on forks/roots + ice glaze | **Wet rain darkens deep bark furrows faster than ridges (`roughness 0.90 → 0.38`)**; coupled wind sway & shadow pass |
+| **Circular Stone Pathway (`Sec03_CobblestonePathway`)** | Damp emerald moss along grass edges & stream banks | Sunlit buff/slate/sandstone mix + wet bank moss | Warm ochre dust & leaf-stain along grass borders; damp stream-side stones | Crisp frost rim in Clear Winter; **icy glaze on water-bordering stones (`uFreeze`)**; snow banks along grass edges | **4 distinct sculpted 3D stone variants (`InstancedMesh` per variant)**, organic irregular layout, `aWaterProx` + `aGrassProx` + glossy wet rain (`roughness 0.86 → 0.34`) |
+| **Floating Island Cliffs, Corner Slabs, Pavers, Boulders & Pebbles** | Clean warm grey-brown | Sunlit warm stone | Exact sedimentary strata & granite ochre | Crisp frost in Clear Winter; full snow caps in Snow + cliff-lip `icicleFactor` | **Fastest wetting** (`roughness 0.90 → 0.44`); glossy dark stone in rain |
+| **Top Soil & Feathered Splat Turf** | Fresh spring green turf | Deep summer emerald turf | Rich warm brown soil + golden thatch | Smooth white snow blanket (thaws to `snowMeltSlush` in Winter + Rain!) | **Slowest drying** (`roughness 0.93 → 0.52`); dark damp mud tint in rain |
+| **Interactive Grass System** (`Wild` / `Fine` / `Tall` / `Clump`, `Autumn` / `Straw` / `Russet` / `Meadow`) | Fresh green tint (`#96C85A`), preserves user style/range/area | Lush emerald tint (`#5E9836`) | Preserves user texture & palette (`#FFFFFF` mul) | **~62% sheltered frosted tufts peek through snow (`seasonH = 0.54`) with clumped snow tips** | **Snow pearls attach to blades & Rain beads glossy wet droplets in ANY season**; morning fog dew & wind sway |
+| **Scattered Ground Leaves** | Hidden *(removed per user request)* | Hidden *(removed)* | Hidden *(removed — no glitching leaves)* | Hidden *(removed)* | Disabled cleanly so only falling airborne leaves animate |
+| **Falling Airborne Leaves** | Pink blossoms (`#FFB8D2`) | Reduced green leaves (`#56A430`) | Full blazing orange/red/gold | Hidden (`0` leaves; snowflakes fall) | Matches live tree canopy via **`Match Tree`** toggle; heavier faster drop in rain; wind-coupled |
+| **Streams, Waterfalls & Mist** (`2` hero channels) | Clear brisk runoff (`Water` reflections) | Warm sunlit teal + live sky reflection | Clear reflective Three.js `Water` + 3D volumetric plunging waterfalls & droplets | **Frozen crystalline glacial ice streams & icicle waterfalls** (`uFreeze`, cracks, snow edges, `flow → 0.02×`, mist/droplets damped) | **Freezes whenever Snow / Heavy Snow occurs in ANY season** (thaws partway in rain); rain surges flow up to `2.15×` + turbidity |
+| **Moss, Ferns & Ivy Vines** *(code retained, hidden pending rework)* | Lush damp emerald | Dense green | Subtle muted green | Dormant / snow-capped | Thrives in rain & fog dew; frosted in winter |
+| **Weather Particles & Sky Clouds** | Optional blossoms | Clear / rain / storm | Clear / fog / rain / windstorm | Snow / heavy snow / fog | Bounded GPU pools (`40%` on Low); overcast dims sky/stars/rays |
+
+**Real Coupled Calendar Rule (No 1-Night Season Flips!):**
+- `Rotation` and `Revolution` share ONE strict `epochDays` clock: **24h solar rotation (`15°/h`) = EXACTLY `+1.0` calendar day**.
+- Seasons never snap overnight: 4 peak **2-month** seasons alternate with 4 gradual **1-month** transition zones (`Feb`, `May`, `Aug`, `Nov`).
+- Use the **`Year Date`** slider inside the top `Start Live Cycle` card or the **`1w/s`** scale button to inspect full multi-month transitions.
+
+**Unified Permutation Matrix & Automated Verification:**
+- All **4 Seasons × 7 Weathers × 4 Times of Day = 112 environmental permutations** are computed centrally by [`src/foundation/environmentMatrix.js`](src/foundation/environmentMatrix.js) and verified by [`scripts/verify_environment_matrix.mjs`](scripts/verify_environment_matrix.mjs).
+- Clicking **`Start Live Cycle`** at the top of the right panel engages **`1h/s` day/night rotation + real 365-day seasonal revolution + Auto Weather + Wind On + Leaves On + dynamic disappearing ground leaves** in one click.
 
 **Checklist for every new element:**
-- [ ] Define its **Spring, Summer, Autumn, and Winter** visual/behavioral state (keep `Autumn` matching the approved `Classic (Ref)` default).
+- [ ] Define its **Spring, Summer, Autumn, and Winter** visual/behavioral state in `environmentMatrix.js` (keep `Autumn` matching the approved `Classic (Ref)` default).
 - [ ] Implement **non-destructive, reversible transitions** (shader uniforms, `WeakMap` backups, visibility/alpha masks — never delete original GLB buffers or geometries).
 - [ ] Support **`uSnowCover`**, **`uRainWetness`**, and **`Fog`** where physically appropriate (upward normals catch snow; rain darkens & adds specular sheen).
 - [ ] **Independent surface physics (no forced overlap across Season × Weather permutations):** Give each surface its own inertia/response (`soilWetness` dries slowest, `rockWetness` wets fastest with glossy roughness drop, `barkWetness` darkens gradually, `grassMoisture` catches fog dew & droops in rain, `frostBase` in Clear Winter vs deep `snowPack` in Snow/Heavy Snow, and **rain-on-snow thaw** melting snowpack during Winter + Rain).
-- [ ] Follow **`worldPhysics.epochDays` → Month → Season** when **`Revolution`** is enabled (clicking `Revolution` automatically enables `Auto Weather`, which remains individually toggleable).
+- [ ] Follow **`worldPhysics.epochDays` → Month → Season** when **`Revolution`** / **`Start Live Cycle`** is enabled.
+- [ ] Run `node scripts/verify_environment_matrix.mjs` after modifying interaction logic.
 - [ ] Update this table whenever a new environmental element is introduced.
 
 ## 4. Asset & Rendering Rules
@@ -64,7 +77,30 @@ Every existing and **every future 3D element** must define how it responds acros
 - Keep zero page scroll (`scrollWidth <= clientWidth`, `scrollHeight <= clientHeight`) across desktop (`1280×720`), tablet (`768×1024`), and mobile (`390×844`).
 - Start secondary modules collapsed by default so the hero viewport stays unobstructed.
 
-## 5. Verification Before Finishing
+## 5. Locked Defaults & Persistence Rules
+
+- **Default Startup State:** **Noon** (`azimuth: -28°`, `elevation: 64°`, `Cloud Ocean` sky, `Autumn` season, `Clear` weather, NO visible sun disc, `Full Scene` active), with **ALL dynamic toggles starting OFF** (`Start Live Cycle Off`, `Wind Off`, `Leaves Off`, `Rotation Off`, `Revolution Off`, `Auto Cycle Off`, `Auto Weather Off`).
+- **Remember Settings (`localStorage`):** Persist user toggle states (`autumn-maple-settings-v1`) across reloads so users never have to re-toggle controls between sections.
+- **Universal Coupling:** Every future element (floating island geometry, waterfalls, roots, rocks, vegetation, props) MUST connect cleanly to `WindController`, `SeasonController`, `WeatherController`, `DayNightController`, and `QualityManager` (never hardcode isolated colors, timers, or static lighting).
+
+## 7. Dual-Source Sun & Moon Shadow Physics Rules
+
+Every shadow-casting or shadow-receiving element follows unified physical rules driven by `lightingAndMaterials.js` (`sunLight.shadow.intensity`, `sunLight.shadow.radius`) and `customDepthMaterial` cutouts:
+
+| Element | `castShadow` | `receiveShadow` | Effective Density | Notes |
+|---------|--------------|-----------------|-------------------|-------|
+| **Tree Trunk, Roots & Branches** | Yes | Yes | `1.0` (solid) | Continuous skeletal silhouette; persists through bare Jan 19–25 winter trough |
+| **Canopy Foliage (`Sec02_MapleSprigs` & `EdgeLeaves`)** | Yes *(cutout)* | No | `~0.80–0.92` peak → `0.0` bare | Custom `RGBADepthPacking` depth shader shares live `uWinterShed` & GPU wind sway so dappled shadows match visible leaves pixel-for-pixel |
+| **Drifting / Falling Leaves (`Sec02_DriftingMapleLeaves` & `LeafParticleSystem`)** | Yes *(cutout)* | No | `~0.75` per leaf | Individual moving leaf-shaped shadows glide across soil, stones, grass & boulders |
+| **Circular Stone Pathway (4 variants)** | Yes | Yes | `1.0` (solid) | Low crisp bevel shadows anchoring hand-laid masonry |
+| **Boulders, Pebbles & Island Cliffs** | Yes | Yes | `1.0` (solid) | Scaled `normalBias` prevents shadow acne on steep sedimentary cliff faces |
+| **Interactive Grass Tufts** | No | Yes | Receiver only | Receives dappled canopy, falling-leaf, trunk & boulder shadows without blade aliasing |
+| **Streams / Frozen Ice / Cloud Ocean** | No | Recessed bed | — | Ice/water sit inside carved shadow-receiving channels |
+
+- **Sun Shadows (Daytime — 0.53° disc):** Crisp warmer-contrast shadows (`radius: 1.65` at Noon → `2.37` at Sunrise/Sunset; `intensity: 0.94` Clear Noon → `0.28` Heavy Rain/Snow/Fog overcast diffusion).
+- **Moon Shadows (Nighttime — phase-scaled):** Softer cool silver-blue shadows scaled directly by `moonLuxFactor * moonUp` (`New Moon / below horizon` = **`0.0`**, `Quarter Moon` ≈ **`0.35–0.48`**, `Full Moon` ≈ **`0.72`**, `radius: 4.2 → 2.55`).
+
+## 8. Verification Before Finishing
 
 - Run `npm run build` with zero errors.
 - Verify zero console/page/GLSL errors (including both `Classic (Ref)` and `GLB Mesh` modes if shaders changed).

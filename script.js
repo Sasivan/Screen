@@ -11,6 +11,10 @@ import { createDryGrassTall } from "./src/elements/09_dryGrassTall.js";
 import { createFallenLeafPatches } from "./src/elements/10_fallenLeafPatches.js";
 import { createFloatingLeafParticles } from "./src/elements/11_floatingLeafParticles.js";
 import { createSkyboxAndClouds } from "./src/elements/13_skyboxAndClouds.js";
+import { createCloudOceanSky } from "./src/elements/17_cloudOceanSky.js";
+import { createFloatingIslandBase } from "./src/elements/18_floatingIslandBase.js";
+import { createAutumnMapleSec02 } from "./src/elements/19_autumnMapleSec02.js";
+import { createItemsOnIslandSec03 } from "./src/elements/20_itemsOnIslandSec03.js";
 import {
   DEFAULT_PRESET,
   loadScenePreset,
@@ -26,6 +30,7 @@ import { createWorldPhysics } from "./src/foundation/worldPhysics.js";
 import { createDayNightController, DAY_NIGHT_PRESETS } from "./src/foundation/dayNightController.js";
 import { createSeasonController } from "./src/foundation/seasonController.js";
 import { createWeatherController } from "./src/foundation/weatherController.js";
+import { evaluateEnvironmentMatrix } from "./src/foundation/environmentMatrix.js";
 import { createWeatherParticles } from "./src/elements/16_weatherParticles.js";
 import { createCelestialBodies } from "./src/elements/15_celestialBodies.js";
 import { createLeafParticleSystem } from "./src/foundation/leafParticleSystem.js";
@@ -41,7 +46,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = DEFAULT_PRESET.sun.exposure;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(44, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.1, 160);
+const camera = new THREE.PerspectiveCamera(44, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.2, 960);
 
 const cameraCtrl = createCameraController({
   camera,
@@ -52,15 +57,21 @@ const cameraCtrl = createCameraController({
 const lighting = createLightingRig({ scene, renderer });
 const loaderUI = createLoadingOverlay("scene-loader");
 const windCtrl = createWindController({ preset: "breeze", direction: 18 });
-const worldPhysics = createWorldPhysics({ sunAzimuth: -56, sunElevation: 34, lunarElongationDeg: 162 });
-const dayNightCtrl = createDayNightController({ timeOfDay: DAY_NIGHT_PRESETS.morning.hour });
+windCtrl.setParams({ enabled: false }, { instant: true }); // default OFF per user preference
+const worldPhysics = createWorldPhysics({ sunAzimuth: -28, sunElevation: 64, lunarElongationDeg: 162 });
+const dayNightCtrl = createDayNightController({ timeOfDay: DAY_NIGHT_PRESETS.noon.hour }); // Noon default!
 const seasonCtrl = createSeasonController("autumn");
 const weatherCtrl = createWeatherController("clear");
 const weatherParticles = createWeatherParticles({ maxRain: 900, maxSnow: 620, maxBlossoms: 140 });
 const celestial = createCelestialBodies();
 
 // Atmospheric environment & ground details complementing the loaded GLB scene
-const sky = createSkyboxAndClouds();
+const classicSky = createSkyboxAndClouds();
+const cloudOceanSky = createCloudOceanSky({ maxPuffs: 260 });
+let activeSkyMode = "cloud_ocean"; // Component 01 warm sunset cloud ocean (default!) | 'classic'
+let sky = classicSky;
+classicSky.visible = true;
+cloudOceanSky.visible = true;
 const boulders = createHillsideBoulders();
 const pebbles = createGroundPebbles({ count: 32 });
 const shortGrass = createDryGrassShort({ count: 1600 });
@@ -68,7 +79,9 @@ const tallGrass = createDryGrassTall({ count: 560 });
 const fallenLeaves = createFallenLeafPatches({ count: 10000 });
 const fallingLeaves = createFloatingLeafParticles({ count: 36 });
 const leafSystem = createLeafParticleSystem({ maxPool: 400, initialPreset: "breeze" });
-scene.add(sky, celestial.mesh, boulders, pebbles, shortGrass, tallGrass, fallenLeaves, fallingLeaves.mesh, leafSystem.mesh, weatherParticles.mesh);
+leafSystem.setParams({ enabled: false }); // default OFF per user preference
+fallingLeaves.mesh.visible = false;
+scene.add(classicSky, cloudOceanSky, celestial.mesh, boulders, pebbles, shortGrass, tallGrass, fallenLeaves, fallingLeaves.mesh, leafSystem.mesh, weatherParticles.mesh);
 
 // Classic exact reference tree, scaly bark, wind-animated swirling leaves & terrain (commit 3ab3a09 default!)
 const classicGroup = new THREE.Group();
@@ -84,6 +97,53 @@ classicTree.add(classicTrunk, classicCanopy);
 classicGroup.add(classicTerrain, classicTree);
 scene.add(classicGroup);
 
+// Section 01 floating island: 2× previous (scale 2.165 -> 4.33, ~96m wide!)
+// Center soil mound: EXACT same world area & height as previous (world r = 11.30m, peak = 2.49m!)
+// Section 02 tree: EXACT same size (scale 1.95) seated on the mound peak!
+const islandBase = createFloatingIslandBase({
+  scale: 4.33,
+  moundRadiusLocal: 2.61,
+  moundHeightLocal: 0.575,
+});
+scene.add(islandBase.mesh);
+
+const SEC02_TREE_SCALE = 1.95;
+const SEC02_ANCHOR_Y = islandBase.getSurfaceHeight(0, 0) - 0.14;
+const sec02Tree = createAutumnMapleSec02({
+  scale: SEC02_TREE_SCALE,
+  getSurfaceHeight: (x, z) => islandBase.getSurfaceHeight(x, z),
+  anchorY: SEC02_ANCHOR_Y,
+});
+sec02Tree.mesh.position.set(0, SEC02_ANCHOR_Y, 0);
+scene.add(sec02Tree.mesh);
+
+// Section 03 modular surface, water, foliage & perimeter dressing items!
+const sec03Items = createItemsOnIslandSec03({
+  islandScale: 4.33,
+  getSurfaceHeight: (x, z) => islandBase.getSurfaceHeight(x, z),
+  islandMesh: islandBase.mesh,
+});
+scene.add(sec03Items.mesh);
+
+const studioWhiteBg = new THREE.Color("#FFFFFF");
+let sceneMode = "full_scene"; // 'full_scene' (default: Sec 01+02+03) | 'items_sec03' | 'island_tree' | 'tree_sec02' | 'island_sec01' | 'classic_scene'
+const ISLAND_CAMERA_CONFIG = {
+  position: [30.0, 32.0, 134.0],
+  target: [0.0, -5.0, 0.0],
+  minDistance: 8.0,
+  maxDistance: 280.0,
+  minPolarAngle: 0.06,
+  maxPolarAngle: Math.PI - 0.12,
+};
+const TREE_ONLY_CAMERA_CONFIG = {
+  position: [0.0, 5.2, 26.5],
+  target: [0.0, 4.4, 0.0],
+  minDistance: 5.0,
+  maxDistance: 65.0,
+  minPolarAngle: 0.06,
+  maxPolarAngle: Math.PI - 0.12,
+};
+
 let activeSource = "classic"; // 'classic' = exact commit 3ab3a09 look (default), 'glb' = loaded autumn-maple.glb
 let loadedRoot = null;
 let loadedInfo = null;
@@ -93,11 +153,93 @@ let lastLoadWarning = null;
 let loadError = null;
 let isReady = false;
 
+function setSceneMode(mode, { updateCamera = false } = {}) {
+  const allowed = ["full_scene", "items_sec03", "island_tree", "tree_sec02", "island_sec01", "classic_scene"];
+  sceneMode = allowed.includes(mode) ? mode : "full_scene";
+  const showIsland = sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "island_sec01";
+  const showSec02Tree = sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02";
+  const showSec03Items = sceneMode === "full_scene" || sceneMode === "items_sec03";
+  const showLegacy = sceneMode === "classic_scene";
+  const isolatedWhite = sceneMode === "tree_sec02" || sceneMode === "items_sec03";
+
+  islandBase.mesh.visible = showIsland;
+  sec02Tree.mesh.visible = showSec02Tree;
+  sec03Items.mesh.visible = showSec03Items;
+  sec02Tree.mesh.position.set(0, sceneMode === "tree_sec02" ? 0 : SEC02_ANCHOR_Y, 0);
+  sec02Tree.setDriftingVisible(showSec02Tree && leafSystem.getState().enabled);
+
+  // Strict isolation hides sky dome & clouds behind pure white studio backdrop.
+  // Otherwise keep b65c76b upper sky + Worley clouds + stars visible, plus lower cloud sea in cloud_ocean mode!
+  classicSky.visible = !isolatedWhite;
+  cloudOceanSky.visible = !isolatedWhite && activeSkyMode === "cloud_ocean";
+  celestial.mesh.visible = !isolatedWhite;
+  weatherParticles.mesh.visible = !isolatedWhite;
+  scene.background = isolatedWhite ? studioWhiteBg : null;
+
+  // Hide legacy tree/ground/props WITHOUT deleting any code or assets!
+  classicGroup.visible = showLegacy && activeSource === "classic";
+  if (loadedRoot) loadedRoot.visible = showLegacy && activeSource === "glb";
+  boulders.visible = showLegacy;
+  pebbles.visible = showLegacy;
+  shortGrass.visible = showLegacy;
+  tallGrass.visible = showLegacy;
+  fallenLeaves.visible = showLegacy && seasonCtrl.getState().autumn > 0.35;
+  const leavesAllowed = showLegacy && leafSystem.getState().enabled && seasonCtrl.getState().leafRateMul > 0.05;
+  fallingLeaves.mesh.visible = leavesAllowed;
+  leafSystem.mesh.visible = leavesAllowed;
+
+  if (showIsland || showSec02Tree || showSec03Items) {
+    if (sceneMode === "tree_sec02") {
+      lighting.setShadowBounds({ left: -24, right: 24, top: 24, bottom: -20, near: 2, far: 92, dist: 40 });
+    } else {
+      lighting.setShadowBounds({ left: -62, right: 62, top: 58, bottom: -58, near: 4, far: 220, dist: 100 });
+    }
+    const cfg = sceneMode === "tree_sec02" ? TREE_ONLY_CAMERA_CONFIG : ISLAND_CAMERA_CONFIG;
+    if (updateCamera) {
+      cameraCtrl.applyPresetConfig(cfg);
+    } else {
+      cameraCtrl.controls.minDistance = cfg.minDistance;
+      cameraCtrl.controls.maxDistance = cfg.maxDistance;
+      cameraCtrl.controls.maxPolarAngle = cfg.maxPolarAngle;
+    }
+  } else {
+    lighting.setShadowBounds({ left: -14, right: 14, top: 15, bottom: -12, near: 1, far: 48, dist: 22 });
+    if (updateCamera) {
+      cameraCtrl.applyPresetConfig({
+        ...loadedPreset.camera,
+        minDistance: 5.0,
+        maxDistance: 34,
+        minPolarAngle: 0.06,
+        maxPolarAngle: 2.26,
+      });
+    }
+  }
+  sceneModeBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.sceneMode === sceneMode));
+  applySunState({}, false);
+  cloudOceanSky.userData.followCamera?.(camera);
+  classicSky.position.copy(camera.position);
+}
+
 function setSceneSource(src) {
   activeSource = src === "glb" && loadedRoot ? "glb" : "classic";
-  classicGroup.visible = activeSource === "classic";
-  if (loadedRoot) loadedRoot.visible = activeSource === "glb";
+  const showLegacy = sceneMode === "classic_scene";
+  classicGroup.visible = showLegacy && activeSource === "classic";
+  if (loadedRoot) loadedRoot.visible = showLegacy && activeSource === "glb";
   sourceBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.source === activeSource));
+}
+
+function setSkyMode(mode) {
+  activeSkyMode = mode === "classic" ? "classic" : "cloud_ocean";
+  // Previous commit (b65c76b) sky + Worley cumulus clouds + cirrus + stars + Sun/Moon
+  // stay active in the upper sky for BOTH modes; Cloud Ocean adds the separate lower cloud sea below land!
+  classicSky.visible = true;
+  cloudOceanSky.visible = activeSkyMode === "cloud_ocean";
+  sky = classicSky;
+  celestial.setHideSunDisc(false);
+  skyBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.sky === activeSkyMode));
+  applySunState({}, false);
+  classicSky.position?.copy?.(camera.position);
+  if (activeSkyMode === "cloud_ocean") cloudOceanSky.userData.followCamera?.(camera);
 }
 
 const qualityMgr = createQualityManager({
@@ -189,13 +331,17 @@ const qBloomBtn = document.querySelector("#q-bloom");
 const qBloomInput = document.querySelector("#q-bloom-strength");
 const qBloomVal = document.querySelector("#q-bloom-val");
 const sourceBtns = Array.from(document.querySelectorAll("[data-source]"));
+const sceneModeBtns = Array.from(document.querySelectorAll("[data-scene-mode]"));
+const skyBtns = Array.from(document.querySelectorAll("[data-sky]"));
 
 const windToggle = document.querySelector("#wind-toggle");
 const windPanel = document.querySelector("#wind-panel");
 const windBadge = document.querySelector("#wind-badge");
 const windEnabledBtn = document.querySelector("#wind-enabled");
 const windRotateBtn = document.querySelector("#wind-rotate");
+const windElBtns = Array.from(document.querySelectorAll(".wind-el-btn"));
 const windPresetBtns = Array.from(document.querySelectorAll(".wind-preset"));
+const lockPills = Array.from(document.querySelectorAll(".lock-pill"));
 const wIntensityInput = document.querySelector("#w-intensity");
 const wDirInput = document.querySelector("#w-dir");
 const wSpeedInput = document.querySelector("#w-speed");
@@ -210,6 +356,7 @@ const leavesPanel = document.querySelector("#leaves-panel");
 const leavesBadge = document.querySelector("#leaves-badge");
 const leavesEnabledBtn = document.querySelector("#leaves-enabled");
 const leavesResetBtn = document.querySelector("#leaves-reset");
+const leavesMatchTreeBtn = document.querySelector("#leaves-match-tree");
 const leafPresetBtns = Array.from(document.querySelectorAll(".leaf-preset"));
 const lDensityInput = document.querySelector("#l-density");
 const lSpeedInput = document.querySelector("#l-speed");
@@ -222,6 +369,90 @@ const lSpawnVal = document.querySelector("#l-spawn-val");
 const lSizeVal = document.querySelector("#l-size-val");
 const lWindVal = document.querySelector("#l-wind-val");
 const leavesStatsEl = document.querySelector("#leaves-stats");
+
+const grassToggle = document.querySelector("#grass-toggle");
+const grassPanel = document.querySelector("#grass-panel");
+const grassBadge = document.querySelector("#grass-badge");
+const grassEnabledBtn = document.querySelector("#grass-enabled");
+const grassResetBtn = document.querySelector("#grass-reset");
+const grassSeasonalBtn = document.querySelector("#grass-seasonal");
+const grassStyleBtns = Array.from(document.querySelectorAll(".grass-style-btn"));
+const grassTexBtns = Array.from(document.querySelectorAll(".grass-tex-btn"));
+const grassAreaBtns = Array.from(document.querySelectorAll(".grass-area-btn"));
+const gDensityInput = document.querySelector("#g-density");
+const gHeightInput = document.querySelector("#g-height");
+const gWidthInput = document.querySelector("#g-width");
+const gOuterInput = document.querySelector("#g-outer");
+const gInnerInput = document.querySelector("#g-inner");
+const gClumpInput = document.querySelector("#g-clump");
+const gTurfInput = document.querySelector("#g-turf");
+const gWindInput = document.querySelector("#g-wind");
+const gDensityVal = document.querySelector("#g-density-val");
+const gHeightVal = document.querySelector("#g-height-val");
+const gWidthVal = document.querySelector("#g-width-val");
+const gOuterVal = document.querySelector("#g-outer-val");
+const gInnerVal = document.querySelector("#g-inner-val");
+const gClumpVal = document.querySelector("#g-clump-val");
+const gTurfVal = document.querySelector("#g-turf-val");
+const gWindVal = document.querySelector("#g-wind-val");
+const grassStatsEl = document.querySelector("#grass-stats");
+
+const sectionLocks = {
+  wind: false,
+  leaves: false,
+  grass: false,
+  season: false,
+  weather: false,
+};
+let matchTreeLeaves = true;
+
+function syncLockPills() {
+  lockPills.forEach((pill) => {
+    const key = pill.dataset.lock;
+    const locked = Boolean(sectionLocks[key]);
+    pill.setAttribute("aria-pressed", String(locked));
+    pill.classList.toggle("is-locked", locked);
+    const shortLabel = key === "leaves" || key === "grass";
+    pill.textContent = shortLabel ? (locked ? "Manual" : "Auto") : (locked ? "Lifecycle: Manual" : "Lifecycle: Auto");
+  });
+}
+
+function setSectionLock(key, locked) {
+  if (!(key in sectionLocks)) return sectionLocks;
+  sectionLocks[key] = Boolean(locked);
+  if (key === "weather") {
+    if (sectionLocks.weather) {
+      weatherCtrl.setOptions({ autoWeather: false });
+    } else if (liveCycleActive) {
+      weatherCtrl.setOptions({ autoWeather: true });
+    }
+  }
+  syncLockPills();
+  saveUserSettings();
+  return { ...sectionLocks };
+}
+
+function lockSectionIfCycling(key) {
+  if (liveCycleActive && !sectionLocks[key]) setSectionLock(key, true);
+}
+
+lockPills.forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const key = pill.dataset.lock;
+    setSectionLock(key, !sectionLocks[key]);
+  });
+});
+syncLockPills();
+
+const simStartBtn = document.querySelector("#sim-start");
+const simStartLabel = document.querySelector("#sim-start-label");
+const simLiveStatus = document.querySelector("#sim-live-status");
+const simDateSlider = document.querySelector("#sim-date-slider");
+const simDateVal = document.querySelector("#sim-date-val");
+const yearDialCanvas = document.querySelector("#year-dial-canvas");
+const yearDialCtx = yearDialCanvas ? yearDialCanvas.getContext("2d") : null;
+const simSpeedBtns = Array.from(document.querySelectorAll(".sim-speed-btn"));
+let liveCycleActive = false;
 
 const exportToggle = document.querySelector("#export-toggle");
 const exportPanel = document.querySelector("#export-panel");
@@ -310,7 +541,10 @@ function applySunState(next = {}, syncInputs = true) {
   tmpEnvFogColor.copy(dn.fogColor);
   if (season.fogTintMix > 0.005) tmpEnvFogColor.lerp(season.fogTintColor, season.fogTintMix * (1 - physics.nightFactor * 0.7));
   if (wx.overcast > 0.005) tmpEnvFogColor.lerp(wx.fogColor, wx.overcast * (1 - physics.nightFactor * 0.65));
-  const combinedFogDensity = dn.fogEnabled ? dn.fogDensity + wx.fogAdd : wx.fogAdd;
+  // Completely disable flat white/blue scene FogExp2 washout over the floating island!
+  // (Legacy classic_scene keeps its original atmospheric fog; island uses mist + sky haze separately.)
+  const fogScale = sceneMode === "classic_scene" ? 1.0 : 0.0;
+  const combinedFogDensity = (dn.fogEnabled ? dn.fogDensity + wx.fogAdd : wx.fogAdd) * fogScale;
 
   const { sunDirVec, sunColorObj, activeDirVec, elevNorm } = lighting.applySun({
     ...sunState,
@@ -319,6 +553,7 @@ function applySunState(next = {}, syncInputs = true) {
     physics,
     fogColor: tmpEnvFogColor,
     fogDensity: combinedFogDensity,
+    overcast: wx.overcast,
   });
   if (Object.prototype.hasOwnProperty.call(next, "shadows")) {
     qualityMgr.setShadowsAllowed(sunState.shadows);
@@ -329,8 +564,14 @@ function applySunState(next = {}, syncInputs = true) {
     : lighting.sunLight.color;
   classicTrunk.userData.setSun?.(activeDirVec, sunTint, physics.nightFactor, physics.moonLuxFactor);
   classicCanopy.userData.setSun?.(activeDirVec, sunTint, elevNorm, physics.nightFactor, physics.moonLuxFactor);
+  sec02Tree.setSun(activeDirVec, sunTint, physics.nightFactor, physics.moonLuxFactor);
+  sec03Items.setSun(sunTint, physics.nightFactor, activeDirVec);
   sky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
   sky.userData.setOvercast?.(wx.overcast);
+  classicSky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
+  classicSky.userData.setOvercast?.(wx.overcast);
+  cloudOceanSky.userData.setCelestial?.(physics, sunColorObj, dn.rayStrength * (1 - wx.overcast * 0.85));
+  cloudOceanSky.userData.setOvercast?.(wx.overcast);
   celestial.update(camera, physics, sunColorObj);
   fallingLeaves.setSun?.(activeDirVec, physics.nightFactor, physics.moonLuxFactor);
   leafSystem.setLighting(activeDirVec, physics.nightFactor, physics.moonLuxFactor);
@@ -380,6 +621,7 @@ function applySunState(next = {}, syncInputs = true) {
   moonLinkBtn?.setAttribute("aria-pressed", String(physics.linkMoonToPhysics));
   shadowsBtn?.setAttribute("aria-pressed", String(sunState.shadows));
   tsBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.scale === physics.timeScaleId));
+  simSpeedBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.scale === physics.timeScaleId));
 
   sunPresetBtns.forEach((btn) => {
     const match =
@@ -708,34 +950,182 @@ cameraToggle?.addEventListener("click", () => setSection(cameraPanel, cameraTogg
 qualityToggle?.addEventListener("click", () => setSection(qualityPanel, qualityToggle, Boolean(qualityPanel?.hidden)));
 windToggle?.addEventListener("click", () => setSection(windPanel, windToggle, Boolean(windPanel?.hidden)));
 leavesToggle?.addEventListener("click", () => setSection(leavesPanel, leavesToggle, Boolean(leavesPanel?.hidden)));
+grassToggle?.addEventListener("click", () => setSection(grassPanel, grassToggle, Boolean(grassPanel?.hidden)));
 seasonToggle?.addEventListener("click", () => setSection(seasonPanel, seasonToggle, Boolean(seasonPanel?.hidden)));
 weatherToggle?.addEventListener("click", () => setSection(weatherPanel, weatherToggle, Boolean(weatherPanel?.hidden)));
 exportToggle?.addEventListener("click", () => setSection(exportPanel, exportToggle, Boolean(exportPanel?.hidden)));
+
+const STORAGE_KEY = "autumn-maple-settings-v1";
+const SCENE_REVISION = 3; // bump whenever a new section becomes the default active scene
+const SUN_DEFAULT_REV = 1; // bump once to migrate pre-Noon saved states to Noon default
+let hydratingSettings = false;
+let saveSettingsTimer = null;
+
+function saveUserSettingsNow() {
+  if (hydratingSettings || !isReady) return;
+  try {
+    const wp = worldPhysics.getState();
+    const dn = dayNightCtrl.getState();
+    const w = windCtrl.getState();
+    const l = leafSystem.getState();
+    const wx = weatherCtrl.getState();
+    const q = qualityMgr.getState();
+    const payload = {
+      sceneRevision: SCENE_REVISION,
+      sunDefaultRev: SUN_DEFAULT_REV,
+      sceneMode,
+      skyMode: activeSkyMode,
+      source: activeSource,
+      // Sun, Time & Physics (every slider & manual toggle!)
+      sun: {
+        azimuth: Number(sunState.azimuth.toFixed(1)),
+        elevation: Number(sunState.elevation.toFixed(1)),
+        intensity: Number(sunState.intensity.toFixed(2)),
+        warmth: Math.round(sunState.warmth),
+        exposure: Number(sunState.exposure.toFixed(2)),
+        shadows: Boolean(sunState.shadows),
+        speed: Number(sunState.speed.toFixed(2)),
+        rotation: Boolean(sunState.rotation),
+        revolution: Boolean(sunState.revolution),
+      },
+      manualSunOverride: Boolean(dn.manualSunOverride),
+      timeOfDay: Number(dn.timeOfDay.toFixed(3)),
+      autoCycle: Boolean(dn.autoCycle),
+      cycleSpeed: Number((dn.cycleSpeed ?? 1.0).toFixed(2)),
+      lightRaysEnabled: Boolean(dn.lightRaysEnabled),
+      fogEnabled: Boolean(dn.fogEnabled),
+      timeScaleId: wp.timeScaleId,
+      linkMoonToPhysics: Boolean(wp.linkMoonToPhysics),
+      moonElongationDeg: Number((wp.moonElongationDeg ?? 162).toFixed(1)),
+      rotation: Boolean(sunState.rotation),
+      revolution: Boolean(sunState.revolution),
+      // Wind
+      windEnabled: Boolean(w.enabled),
+      windPreset: w.preset,
+      wind: {
+        enabled: Boolean(w.enabled),
+        preset: w.preset,
+        intensity: Number(w.intensity.toFixed(2)),
+        direction: Number(w.direction.toFixed(1)),
+        speed: Number(w.speed.toFixed(2)),
+        turbulence: Number(w.turbulence.toFixed(2)),
+        autoRotate: Boolean(w.autoRotate),
+        elements: w.elements,
+      },
+      // Leaves
+      leavesEnabled: Boolean(l.enabled),
+      matchTreeLeaves: Boolean(matchTreeLeaves),
+      leaves: {
+        enabled: Boolean(l.enabled),
+        preset: l.preset,
+        density: Number(l.density.toFixed(2)),
+        fallSpeed: Number(l.fallSpeed.toFixed(2)),
+        spawnRate: Number(l.spawnRate.toFixed(2)),
+        leafSize: Number(l.leafSize.toFixed(2)),
+        windInfluence: Number(l.windInfluence.toFixed(2)),
+      },
+      // Grass
+      grass: (() => {
+        const g = sec03Items.getGrass();
+        return {
+          enabled: Boolean(g.enabled),
+          style: g.style,
+          texture: g.texture,
+          area: g.area,
+          density: Number(g.density.toFixed(2)),
+          height: Number(g.height.toFixed(2)),
+          width: Number(g.width.toFixed(2)),
+          outerRange: Number(g.outerRange.toFixed(2)),
+          innerStart: Number(g.innerStart.toFixed(2)),
+          clumpiness: Number(g.clumpiness.toFixed(2)),
+          turfBlend: Number(g.turfBlend.toFixed(2)),
+          windSway: Number((g.windSway ?? 1.0).toFixed(2)),
+          seasonalGrowth: Boolean(g.seasonalGrowth ?? true),
+        };
+      })(),
+      // Season & Weather
+      season: seasonCtrl.getState().id,
+      weather: wx.id,
+      autoWeather: Boolean(wx.autoWeather),
+      wx: {
+        intensity: Number((wx.intensity ?? 1.0).toFixed(2)),
+        particleDensity: Number((wx.particleDensity ?? 1.0).toFixed(2)),
+        transitionSpeed: Number((wx.transitionSpeed ?? 1.2).toFixed(2)),
+        autoWeather: Boolean(wx.autoWeather),
+      },
+      // Quality preset + manual feature overrides
+      quality: q.id,
+      qualityManual: q.id === "manual"
+        ? {
+            maxPixelRatio: Number(q.maxPixelRatio.toFixed(2)),
+            shadows: Boolean(q.shadowsEnabled),
+            shadowMapSize: Number(q.shadowMapSize),
+            shadowFilter: q.shadowFilter,
+            anisotropy: Number(q.requestedAnisotropy),
+            useEnvironmentIBL: Boolean(q.environmentIBL),
+            postProcessing: Boolean(q.bloomEnabled),
+            bloomStrength: Number(q.bloomStrength.toFixed(2)),
+          }
+        : null,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+function saveUserSettings() {
+  if (hydratingSettings || !isReady) return;
+  if (saveSettingsTimer) clearTimeout(saveSettingsTimer);
+  saveSettingsTimer = setTimeout(() => {
+    saveSettingsTimer = null;
+    saveUserSettingsNow();
+  }, 120);
+}
+
+function loadSavedUserSettings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 // Seasons & Weather reversible application (zero destructive asset edits!)
 function applySeasonAndWeather() {
   const s = seasonCtrl.getState();
   const w = weatherCtrl.getState();
   const phys = worldPhysics.getState();
-  // Independent non-overlapping Season × Weather physical quantities!
-  // Rain-on-snow melts snowpack; Clear winter shows crisp frost base; Heavy Snow builds full drifts!
-  const rainMelt = THREE.MathUtils.clamp(w.rain * 1.4, 0, 1);
-  const snowAmt = THREE.MathUtils.clamp(
-    Math.max(s.snowBase * (1 - rainMelt * 0.85), w.snowAccumulation),
-    0,
-    1,
-  );
-  const terrainSnow = THREE.MathUtils.clamp(snowAmt * (w.id === "heavy_snow" ? 1.05 : (w.id === "snow" ? 0.92 : 0.72)), 0, 1);
-  const rockSnow = THREE.MathUtils.clamp(snowAmt * (w.id === "clear" && s.winter > 0.5 ? 0.48 : 1.08), 0, 1);
-  const branchSnow = THREE.MathUtils.clamp(snowAmt * (w.id === "clear" && s.winter > 0.5 ? 0.35 : 0.96), 0, 1);
-  const soilWet = w.soilWetness ?? THREE.MathUtils.clamp(w.rain * 1.15, 0, 1);
-  const rockWet = w.rockWetness ?? THREE.MathUtils.clamp(w.rain * 1.15, 0, 1);
-  const barkWet = w.barkWetness ?? THREE.MathUtils.clamp(w.rain * 1.0, 0, 1);
-  const grassWet = w.grassMoisture ?? THREE.MathUtils.clamp(w.rain * 1.2, 0, 1);
-  const mossMix = THREE.MathUtils.clamp(s.spring * 0.85 + s.summer + rockWet * 0.25 * (1 - s.winter), 0, 1);
+  const windNow = windCtrl.getState();
+  // Unified 112-scenario Environment Interaction Matrix (soil, rock, bark, canopy, grass,
+  // groundLeaves, fallingLeaves, streams, moss, skyClouds — independent per surface!)
+  const env = evaluateEnvironmentMatrix({
+    season: s,
+    weather: w,
+    nightFactor: phys.nightFactor,
+    twilightFactor: phys.twilightFactor,
+    windStrength: windNow.effectiveStrength,
+  });
+  const snowAmt = env.snowPack;
+  const terrainSnow = env.soil.snowCover;
+  const rockSnow = env.rock.snowCover;
+  const branchSnow = env.bark.snowCover;
+  const soilWet = env.soil.wetness;
+  const rockWet = env.rock.wetness;
+  const barkWet = env.bark.wetness;
+  const grassWet = env.grass.moisture;
+  const mossMix = env.moss.lushness;
 
-  // Canopy (100% clean bare shedding in Winter, vibrant Spring/Summer, exact Autumn!)
-  classicCanopy.userData.setSeason?.(s, branchSnow, barkWet);
+  // Canopy (100% clean bare shedding -> ~22% sheltered winter snow-catching leaves, independent canopy film!)
+  classicCanopy.userData.setSeason?.(s, env.canopy.snowCover, env.canopy.wetness);
+  classicSky.userData.setSeason?.(s);
+  cloudOceanSky.userData.setSeason?.(s);
+  islandBase.setEnvironment(env, 0, 0, s);
+  sec02Tree.setEnvironment(s, branchSnow, barkWet, env.canopy.snowCover, env.canopy.wetness, env.bark.frostRim, env.streams.freeze);
+  sec03Items.setEnvironment(env, 0, 0, s);
+  sec02Tree.setDriftingVisible((sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02") && leafSystem.getState().enabled && s.leafRateMul > 0.05);
   // Trunk, Branches & fine skeletal winter twigs (snow pillows, frost, wet sheen, seasonal bounce!)
   classicTrunk.userData.setEnvironment?.(s, branchSnow, barkWet);
 
@@ -768,14 +1158,19 @@ function applySeasonAndWeather() {
     }
   }
 
+  const showLegacy = sceneMode === "classic_scene";
   fallenLeaves.material.color.copy(s.fallenLeafColor);
   // Keep orange fallen leaf carpet visible in Autumn only (fresh green meadow in Spring/Summer, clean snow in Winter!)
-  fallenLeaves.visible = s.autumn > 0.35 && snowAmt < 0.72;
-  fallingLeaves.mesh.visible = s.leafRateMul > 0.05;
-  leafSystem.mesh.visible = s.leafRateMul > 0.05;
+  fallenLeaves.visible = showLegacy && s.autumn > 0.35 && snowAmt < 0.72;
+  const leavesOn = leafSystem.getState().enabled;
+  fallingLeaves.mesh.visible = showLegacy && leavesOn && s.leafRateMul > 0.05;
+  leafSystem.mesh.visible = showLegacy && leavesOn && s.leafRateMul > 0.05;
 
-  // Season-accurate falling leaf colors (ZERO orange autumn leaves in Spring/Summer!)
-  if (s.spring >= 0.45) {
+  // Season-accurate falling leaf colors (ZERO orange autumn leaves in Spring/Summer when Match Tree is ON!)
+  if (!matchTreeLeaves) {
+    leafSystem.setSeasonTint(0.0, "#E25E18");
+    fallingLeaves.setSeasonTint?.(0.0, "#E25E18");
+  } else if (s.spring >= 0.45) {
     leafSystem.setSeasonTint(0.92, "#FFB8D2");
     fallingLeaves.setSeasonTint?.(0.92, "#FFB8D2");
   } else if (s.summer >= 0.45) {
@@ -809,14 +1204,12 @@ function applySeasonAndWeather() {
     }
   }
 
-  // Feed leaf rate multiplier cleanly into LeafParticleSystem (Summer quiet, Autumn full, Windstorm strong, Winter off)
-  const leafEnabled = s.leafRateMul > 0.05;
+  // Feed leaf rate multiplier cleanly into LeafParticleSystem (never force-enables if user turned Leaves OFF!)
   leafSystem.setParams({
     spawnRate: THREE.MathUtils.clamp(s.leafRateMul * w.leafBoost, 0, 2.5),
-    enabled: leafEnabled,
   });
 
-  if (seasonBadge) seasonBadge.textContent = s.label;
+  if (seasonBadge) seasonBadge.textContent = s.transitionPct > 0 ? `${s.transitionPct}%` : s.label;
   if (weatherBadge) weatherBadge.textContent = w.label;
   seasonBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.season === s.id));
   weatherBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.weather === w.id));
@@ -829,56 +1222,278 @@ function applySeasonAndWeather() {
   wxAutoBtn?.setAttribute("aria-pressed", String(w.autoWeather));
   if (seasonStatusEl) {
     const mo = phys.monthName ? `${phys.monthName} ${phys.dayOfMonth} · ` : "";
-    seasonStatusEl.textContent = `${mo}${s.label}`;
+    seasonStatusEl.textContent = `${mo}${s.phaseLabel || s.label}`;
   }
   if (envStatusEl) {
     envStatusEl.textContent = `${w.label} · Snow ${Math.round(snowAmt * 100)}%`;
   }
+  syncLiveCycleBar();
 
   applySunState({}, false);
+  saveUserSettings();
 }
 
+function drawYearDial(epochDays) {
+  if (!yearDialCtx || !yearDialCanvas) return;
+  const ctx = yearDialCtx;
+  const w = yearDialCanvas.width;
+  const h = yearDialCanvas.height;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const rOuter = w * 0.39;
+  const ringW = 19;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle recessed dial plate
+  ctx.beginPath();
+  ctx.arc(cx, cy, rOuter + ringW * 0.58, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.52)";
+  ctx.fill();
+
+  // 12 month seasonal color arcs (2-month peak + 1-month gradient blend!)
+  // Start at top (-PI/2) for Jan 1, clockwise through Dec 31.
+  const arcColors = [
+    "#8FB9E0", // Jan (Peak Winter)
+    "#9AD0A8", // Feb (Winter -> Spring)
+    "#6FBE54", // Mar (Peak Spring)
+    "#57AD42", // Apr (Peak Spring)
+    "#47963A", // May (Spring -> Summer)
+    "#2F7E30", // Jun (Peak Summer)
+    "#2A732C", // Jul (Peak Summer)
+    "#C9A136", // Aug (Summer -> Autumn)
+    "#E47420", // Sep (Peak Autumn)
+    "#CF3519", // Oct (Peak Autumn)
+    "#8C584C", // Nov (Autumn -> Winter)
+    "#82ACD8", // Dec (Peak Winter)
+  ];
+  const monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const monthLetters = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+  let accDay = 0;
+  for (let m = 0; m < 12; m++) {
+    const a0 = -Math.PI * 0.5 + (accDay / 365) * Math.PI * 2;
+    const a1 = -Math.PI * 0.5 + ((accDay + monthDays[m]) / 365) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuter, a0 + 0.012, a1 - 0.012);
+    ctx.strokeStyle = arcColors[m];
+    ctx.lineWidth = ringW;
+    ctx.lineCap = "butt";
+    ctx.stroke();
+
+    const aMid = (a0 + a1) * 0.5;
+    const lr = rOuter + 21;
+    ctx.fillStyle = "rgba(22,56,88,0.72)";
+    ctx.font = "700 13px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(monthLetters[m], cx + Math.cos(aMid) * lr, cy + Math.sin(aMid) * lr);
+    accDay += monthDays[m];
+  }
+
+  // Current date handle dot
+  const normDay = ((epochDays % 365) + 365) % 365;
+  const ang = -Math.PI * 0.5 + (normDay / 365) * Math.PI * 2;
+  const hx = cx + Math.cos(ang) * rOuter;
+  const hy = cy + Math.sin(ang) * rOuter;
+
+  // Radial pointer tick
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(ang) * (rOuter - 20), cy + Math.sin(ang) * (rOuter - 20));
+  ctx.lineTo(hx, hy);
+  ctx.strokeStyle = "rgba(22,56,88,0.55)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(hx, hy, 12.5, 0, Math.PI * 2);
+  ctx.fillStyle = "#FFF8E6";
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#D44A14";
+  ctx.stroke();
+
+  // Inner date & season phase readout
+  const p = worldPhysics.getState();
+  const s = seasonCtrl.getState();
+  const dateStr = p.monthName ? `${p.monthName} ${p.dayOfMonth}` : "Oct 16";
+  const subStr = s.transitionPct > 0 ? `${s.transitionPct}% blend` : s.label;
+
+  ctx.fillStyle = "#163858";
+  ctx.font = "800 30px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(dateStr, cx, cy - 8);
+
+  ctx.fillStyle = "#B8440B";
+  ctx.font = "700 15px Segoe UI, sans-serif";
+  ctx.fillText(subStr, cx, cy + 20);
+}
+
+function syncLiveCycleBar() {
+  if (simStartBtn) {
+    simStartBtn.setAttribute("aria-pressed", String(liveCycleActive));
+    const iconPath = simStartBtn.querySelector("svg path");
+    if (iconPath) iconPath.setAttribute("d", liveCycleActive ? "M6.5 6.5h11v11h-11z" : "M8 5.5v13l10-6.5z");
+  }
+  if (simStartLabel) simStartLabel.textContent = liveCycleActive ? "Stop Live Cycle" : "Start Live Cycle";
+  const p = worldPhysics.getState();
+  const s = seasonCtrl.getState();
+  const w = weatherCtrl.getState();
+  if (simLiveStatus) {
+    const mo = p.monthName ? `${p.monthName} ${p.dayOfMonth}` : "Oct 16";
+    const ph = s.phaseLabel || s.label;
+    simLiveStatus.textContent = `${mo} · ${ph} · ${w.label}`;
+    const dInt = Math.floor(((p.epochDays % 365) + 365) % 365);
+    if (simDateSlider && document.activeElement !== simDateSlider) {
+      simDateSlider.value = String(dInt);
+    }
+    if (yearDialCanvas) yearDialCanvas.setAttribute("aria-valuenow", String(dInt));
+    if (simDateVal) simDateVal.textContent = mo;
+  }
+  simSpeedBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.scale === p.timeScaleId));
+  drawYearDial(p.epochDays);
+}
+
+let draggingYearDial = false;
+function setDateFromDialPointer(e) {
+  if (!yearDialCanvas) return;
+  const rect = yearDialCanvas.getBoundingClientRect();
+  const dx = e.clientX - (rect.left + rect.width * 0.5);
+  const dy = e.clientY - (rect.top + rect.height * 0.5);
+  let ang = Math.atan2(dy, dx) + Math.PI * 0.5;
+  if (ang < 0) ang += Math.PI * 2;
+  const day = Math.round((ang / (Math.PI * 2)) * 364);
+  worldPhysics.setEpochDays(day);
+  seasonCtrl.setFromEpochDays(day);
+  applySeasonAndWeather();
+  syncLiveCycleBar();
+}
+yearDialCanvas?.addEventListener("pointerdown", (e) => {
+  draggingYearDial = true;
+  yearDialCanvas.setPointerCapture(e.pointerId);
+  setDateFromDialPointer(e);
+});
+yearDialCanvas?.addEventListener("pointermove", (e) => {
+  if (!draggingYearDial) return;
+  setDateFromDialPointer(e);
+});
+const stopYearDial = (e) => {
+  if (!draggingYearDial) return;
+  draggingYearDial = false;
+  if (yearDialCanvas?.hasPointerCapture(e.pointerId)) yearDialCanvas.releasePointerCapture(e.pointerId);
+};
+yearDialCanvas?.addEventListener("pointerup", stopYearDial);
+yearDialCanvas?.addEventListener("pointercancel", stopYearDial);
+yearDialCanvas?.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  const step = (e.key === "ArrowRight" || e.key === "ArrowUp") ? 5 : -5;
+  const nextDay = (Math.floor(worldPhysics.getState().epochDays) + step + 365) % 365;
+  worldPhysics.setEpochDays(nextDay);
+  seasonCtrl.setFromEpochDays(nextDay);
+  applySeasonAndWeather();
+  syncLiveCycleBar();
+});
+simSpeedBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    worldPhysics.setOptions({ timeScaleId: btn.dataset.scale });
+    applySunState({}, false);
+    syncLiveCycleBar();
+    saveUserSettings();
+  });
+});
+
+simDateSlider?.addEventListener("input", () => {
+  const day = Number(simDateSlider.value);
+  worldPhysics.setEpochDays(day);
+  seasonCtrl.setFromEpochDays(day);
+  applySeasonAndWeather();
+  syncLiveCycleBar();
+});
+
+function setLiveCycle(on) {
+  liveCycleActive = Boolean(on);
+  if (liveCycleActive) {
+    // Reset all section locks to Auto so the full live cycle animates everything right away
+    for (const k of Object.keys(sectionLocks)) sectionLocks[k] = false;
+    syncLockPills();
+    dayNightCtrl.setOptions({ autoCycle: false });
+    worldPhysics.setOptions({ timeScaleId: "hour", autoRotate: true, autoRevolve: true });
+    sunState.rotation = true;
+    sunState.revolution = true;
+    weatherCtrl.setOptions({ autoWeather: true });
+    windCtrl.setParams({ enabled: true });
+    leafSystem.setParams({ enabled: true });
+  } else {
+    worldPhysics.setOptions({ autoRotate: false, autoRevolve: false });
+    sunState.rotation = false;
+    sunState.revolution = false;
+    weatherCtrl.setOptions({ autoWeather: false });
+    windCtrl.setParams({ enabled: false });
+    leafSystem.setParams({ enabled: false });
+  }
+  applySeasonAndWeather();
+  syncLiveCycleBar();
+  saveUserSettings();
+  return { liveCycleActive, season: seasonCtrl.getState().id, weather: weatherCtrl.getState().id, locks: { ...sectionLocks } };
+}
+
+simStartBtn?.addEventListener("click", () => setLiveCycle(!liveCycleActive));
+
 const SEASON_EPOCH_MID = {
-  winter: 15,  // Jan 15
-  spring: 105, // Apr 15
-  summer: 196, // Jul 15
-  autumn: 288, // Oct 16 (peak Classic Ref!)
+  winter: 0,   // Jan 1 (Peak Winter: Dec 1 – Jan 31)
+  spring: 90,  // Apr 1 (Peak Spring: Mar 1 – Apr 30)
+  summer: 181, // Jul 1 (Peak Summer: Jun 1 – Jul 31)
+  autumn: 273, // Oct 1 (Peak Autumn: Sep 1 – Oct 31)
 };
 
 seasonBtns.forEach((btn) => btn.addEventListener("click", () => {
+  lockSectionIfCycling("season");
   const id = btn.dataset.season;
-  if (SEASON_EPOCH_MID[id] !== undefined) worldPhysics.setEpochDays(SEASON_EPOCH_MID[id]);
-  seasonCtrl.setSeason(id, { instant: false });
+  if (SEASON_EPOCH_MID[id] !== undefined) {
+    worldPhysics.setEpochDays(SEASON_EPOCH_MID[id]);
+    seasonCtrl.setFromEpochDays(SEASON_EPOCH_MID[id]);
+  } else {
+    seasonCtrl.setSeason(id, { instant: false });
+  }
   applySeasonAndWeather();
 }));
 weatherBtns.forEach((btn) => btn.addEventListener("click", () => {
+  lockSectionIfCycling("weather");
   weatherCtrl.setWeather(btn.dataset.weather, { instant: false });
   applySeasonAndWeather();
 }));
 wxIntensityInput?.addEventListener("input", () => {
+  lockSectionIfCycling("weather");
   weatherCtrl.setOptions({ intensity: Number(wxIntensityInput.value) });
   applySeasonAndWeather();
 });
 wxDensityInput?.addEventListener("input", () => {
+  lockSectionIfCycling("weather");
   weatherCtrl.setOptions({ particleDensity: Number(wxDensityInput.value) });
   applySeasonAndWeather();
 });
 wxSpeedInput?.addEventListener("input", () => {
+  lockSectionIfCycling("season");
   const spd = Number(wxSpeedInput.value);
   weatherCtrl.setOptions({ transitionSpeed: spd });
   seasonCtrl.setTransitionSpeed(spd);
   applySeasonAndWeather();
 });
 wxAutoBtn?.addEventListener("click", () => {
-  weatherCtrl.setOptions({ autoWeather: !weatherCtrl.getState().autoWeather });
+  const nextAuto = !weatherCtrl.getState().autoWeather;
+  weatherCtrl.setOptions({ autoWeather: nextAuto });
+  if (liveCycleActive) setSectionLock("weather", !nextAuto);
   applySeasonAndWeather();
 });
 seasonResetBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("season");
   worldPhysics.setEpochDays(SEASON_EPOCH_MID.autumn);
   seasonCtrl.setSeason("autumn", { instant: true });
   applySeasonAndWeather();
 });
 envResetBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("weather");
   weatherCtrl.setOptions({ intensity: 1.0, particleDensity: 1.0, transitionSpeed: 1.2, autoWeather: false });
   weatherCtrl.setWeather("clear", { instant: true });
   applySeasonAndWeather();
@@ -905,24 +1520,154 @@ function syncLeavesUI(l) {
   if (lWindVal) lWindVal.textContent = `${l.windInfluence.toFixed(2)}×`;
   if (leavesStatsEl) leavesStatsEl.textContent = `${l.drawnCount} active · ${l.maxPool} pool max`;
 }
-leafSystem.onChange(syncLeavesUI);
-leavesEnabledBtn?.addEventListener("click", () => leafSystem.setParams({ enabled: !leafSystem.getState().enabled }));
-leavesResetBtn?.addEventListener("click", () => leafSystem.reset());
-leafPresetBtns.forEach((btn) => btn.addEventListener("click", () => leafSystem.applyPreset(btn.dataset.leaf)));
-lDensityInput?.addEventListener("input", () => leafSystem.setParams({ density: Number(lDensityInput.value) }));
-lSpeedInput?.addEventListener("input", () => leafSystem.setParams({ fallSpeed: Number(lSpeedInput.value) }));
-lSpawnInput?.addEventListener("input", () => leafSystem.setParams({ spawnRate: Number(lSpawnInput.value) }));
-lSizeInput?.addEventListener("input", () => leafSystem.setParams({ leafSize: Number(lSizeInput.value) }));
-lWindInput?.addEventListener("input", () => leafSystem.setParams({ windInfluence: Number(lWindInput.value) }));
+// Keep floating accent leaves coupled cleanly to Leaves On/Off toggle
+leafSystem.onChange((l) => {
+  syncLeavesUI(l);
+  const showLegacy = sceneMode === "classic_scene";
+  const showSec02 = sceneMode === "full_scene" || sceneMode === "island_tree" || sceneMode === "tree_sec02";
+  fallingLeaves.mesh.visible = showLegacy && l.enabled && seasonCtrl.getState().leafRateMul > 0.05;
+  leafSystem.mesh.visible = showLegacy && l.enabled && seasonCtrl.getState().leafRateMul > 0.05;
+  sec02Tree.setDriftingVisible(showSec02 && l.enabled && seasonCtrl.getState().leafRateMul > 0.05);
+  saveUserSettings();
+});
+function setMatchTreeLeaves(on) {
+  matchTreeLeaves = Boolean(on);
+  sec02Tree.setMatchTreeLeaves?.(matchTreeLeaves);
+  leavesMatchTreeBtn?.setAttribute("aria-pressed", String(matchTreeLeaves));
+  applySeasonAndWeather();
+  saveUserSettings();
+  qualityMgr.render();
+  return matchTreeLeaves;
+}
+leavesMatchTreeBtn?.setAttribute("aria-pressed", String(matchTreeLeaves));
+leavesMatchTreeBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("leaves");
+  setMatchTreeLeaves(!matchTreeLeaves);
+});
+leavesEnabledBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ enabled: !leafSystem.getState().enabled });
+});
+leavesResetBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.reset();
+});
+leafPresetBtns.forEach((btn) => btn.addEventListener("click", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.applyPreset(btn.dataset.leaf);
+}));
+lDensityInput?.addEventListener("input", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ density: Number(lDensityInput.value) });
+});
+lSpeedInput?.addEventListener("input", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ fallSpeed: Number(lSpeedInput.value) });
+});
+lSpawnInput?.addEventListener("input", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ spawnRate: Number(lSpawnInput.value) });
+});
+lSizeInput?.addEventListener("input", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ leafSize: Number(lSizeInput.value) });
+});
+lWindInput?.addEventListener("input", () => {
+  lockSectionIfCycling("leaves");
+  leafSystem.setParams({ windInfluence: Number(lWindInput.value) });
+});
 syncLeavesUI(leafSystem.getState());
+
+// Grass UI wiring (Section 03 interactive tufts, styles, textures, range & areas)
+function capWord(s) {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+function syncGrassUI(g) {
+  if (!g) return;
+  if (grassBadge) grassBadge.textContent = g.enabled ? capWord(g.style) : "Off";
+  if (grassEnabledBtn) {
+    grassEnabledBtn.setAttribute("aria-pressed", String(g.enabled));
+    grassEnabledBtn.textContent = g.enabled ? "Grass On" : "Grass Off";
+  }
+  grassSeasonalBtn?.setAttribute("aria-pressed", String(Boolean(g.seasonalGrowth ?? true)));
+  grassStyleBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.grassStyle === g.style));
+  grassTexBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.grassTex === g.texture));
+  grassAreaBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.grassArea === g.area));
+  if (gDensityInput) gDensityInput.value = String(g.density);
+  if (gHeightInput) gHeightInput.value = String(g.height);
+  if (gWidthInput) gWidthInput.value = String(g.width);
+  if (gOuterInput) gOuterInput.value = String(g.outerRange);
+  if (gInnerInput) gInnerInput.value = String(g.innerStart);
+  if (gClumpInput) gClumpInput.value = String(g.clumpiness);
+  if (gTurfInput) gTurfInput.value = String(g.turfBlend);
+  if (gWindInput) gWindInput.value = String(g.windSway ?? 1.0);
+  if (gDensityVal) gDensityVal.textContent = `${Math.round(g.density * 100)}%`;
+  if (gHeightVal) gHeightVal.textContent = `${g.height.toFixed(2)}×`;
+  if (gWidthVal) gWidthVal.textContent = `${g.width.toFixed(2)}×`;
+  if (gOuterVal) gOuterVal.textContent = `${Math.round(g.outerRange * 100)}%`;
+  if (gInnerVal) gInnerVal.textContent = `${Math.round(g.innerStart * 100)}%`;
+  if (gClumpVal) gClumpVal.textContent = `${Math.round(g.clumpiness * 100)}%`;
+  if (gTurfVal) gTurfVal.textContent = `${Math.round(g.turfBlend * 100)}%`;
+  if (gWindVal) gWindVal.textContent = `${(g.windSway ?? 1.0).toFixed(2)}×`;
+  if (grassStatsEl) grassStatsEl.textContent = `${g.activeCount.toLocaleString()} tufts · ${capWord(g.texture)} · ${capWord(g.area)}`;
+}
+function updateGrassSetting(partial) {
+  const g = sec03Items.setGrass(partial);
+  syncGrassUI(g);
+  applySeasonAndWeather();
+  saveUserSettings();
+  qualityMgr.render();
+  return g;
+}
+grassEnabledBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  updateGrassSetting({ enabled: !sec03Items.getGrass().enabled });
+});
+grassSeasonalBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  updateGrassSetting({ seasonalGrowth: !(sec03Items.getGrass().seasonalGrowth ?? true) });
+});
+grassResetBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  const g = sec03Items.resetGrass();
+  syncGrassUI(g);
+  applySeasonAndWeather();
+  saveUserSettings();
+  qualityMgr.render();
+});
+grassStyleBtns.forEach((b) => b.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  updateGrassSetting({ style: b.dataset.grassStyle });
+}));
+grassTexBtns.forEach((b) => b.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  updateGrassSetting({ texture: b.dataset.grassTex });
+}));
+grassAreaBtns.forEach((b) => b.addEventListener("click", () => {
+  lockSectionIfCycling("grass");
+  updateGrassSetting({ area: b.dataset.grassArea });
+}));
+gDensityInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ density: Number(gDensityInput.value) }); });
+gHeightInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ height: Number(gHeightInput.value) }); });
+gWidthInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ width: Number(gWidthInput.value) }); });
+gOuterInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ outerRange: Number(gOuterInput.value) }); });
+gInnerInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ innerStart: Number(gInnerInput.value) }); });
+gClumpInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ clumpiness: Number(gClumpInput.value) }); });
+gTurfInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ turfBlend: Number(gTurfInput.value) }); });
+gWindInput?.addEventListener("input", () => { lockSectionIfCycling("grass"); updateGrassSetting({ windSway: Number(gWindInput.value) }); });
+syncGrassUI(sec03Items.getGrass());
 
 // Wind UI wiring (Phase 2A)
 function syncWindToScene() {
   const shared = windCtrl.sharedUniforms;
+  const wState = windCtrl.getState();
+  const grassMult = wState.elements?.grass?.enabled ? (wState.elements.grass.weight ?? 1.0) : 0.0;
   classicTrunk.userData.setWind?.(shared);
   classicCanopy.userData.setWind?.(shared);
-  updateGrassWind(shortGrass.material, shared.uWindTime.value, shared.uWindStrength.value, shared.uWindDir.value);
-  updateGrassWind(tallGrass.material, shared.uWindTime.value + 0.8, shared.uWindStrength.value * 1.15, shared.uWindDir.value);
+  sec02Tree.setWind(shared);
+  sec03Items.setWind(shared, grassMult, wState.rawStrength);
+  updateGrassWind(shortGrass.material, shared.uWindTime.value, wState.rawStrength * grassMult, shared.uWindDir.value);
+  updateGrassWind(tallGrass.material, shared.uWindTime.value + 0.8, wState.rawStrength * grassMult * 1.15, shared.uWindDir.value);
 }
 
 windCtrl.onChange((w) => {
@@ -932,6 +1677,12 @@ windCtrl.onChange((w) => {
     windEnabledBtn.textContent = w.enabled ? "Wind On" : "Wind Off";
   }
   windRotateBtn?.setAttribute("aria-pressed", String(w.autoRotate));
+  windElBtns.forEach((btn) => {
+    const elKey = btn.dataset.windEl;
+    const on = Boolean(w.elements?.[elKey]?.enabled ?? true);
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
   windPresetBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.wind === w.preset && w.enabled));
   if (wIntensityInput) wIntensityInput.value = String(w.intensity);
   if (wDirInput) wDirInput.value = String(w.direction);
@@ -941,14 +1692,44 @@ windCtrl.onChange((w) => {
   if (wDirVal) wDirVal.textContent = fmtDeg(w.direction);
   if (wSpeedVal) wSpeedVal.textContent = `${w.speed.toFixed(2)}×`;
   if (wTurbVal) wTurbVal.textContent = w.turbulence.toFixed(2);
+  saveUserSettings();
 });
-windEnabledBtn?.addEventListener("click", () => windCtrl.setParams({ enabled: !windCtrl.getState().enabled }));
-windRotateBtn?.addEventListener("click", () => windCtrl.setParams({ autoRotate: !windCtrl.getState().autoRotate }));
-windPresetBtns.forEach((btn) => btn.addEventListener("click", () => windCtrl.applyPreset(btn.dataset.wind)));
-wIntensityInput?.addEventListener("input", () => windCtrl.setParams({ intensity: Number(wIntensityInput.value) }));
-wDirInput?.addEventListener("input", () => windCtrl.setParams({ direction: Number(wDirInput.value), autoRotate: false }));
-wSpeedInput?.addEventListener("input", () => windCtrl.setParams({ speed: Number(wSpeedInput.value) }));
-wTurbInput?.addEventListener("input", () => windCtrl.setParams({ turbulence: Number(wTurbInput.value) }));
+windEnabledBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ enabled: !windCtrl.getState().enabled });
+});
+windRotateBtn?.addEventListener("click", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ autoRotate: !windCtrl.getState().autoRotate });
+});
+windElBtns.forEach((btn) => btn.addEventListener("click", () => {
+  lockSectionIfCycling("wind");
+  const key = btn.dataset.windEl;
+  const cur = Boolean(windCtrl.getState().elements?.[key]?.enabled ?? true);
+  windCtrl.setElement(key, { enabled: !cur });
+  syncWindToScene();
+  qualityMgr.render();
+}));
+windPresetBtns.forEach((btn) => btn.addEventListener("click", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.applyPreset(btn.dataset.wind);
+}));
+wIntensityInput?.addEventListener("input", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ intensity: Number(wIntensityInput.value) });
+});
+wDirInput?.addEventListener("input", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ direction: Number(wDirInput.value), autoRotate: false });
+});
+wSpeedInput?.addEventListener("input", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ speed: Number(wSpeedInput.value) });
+});
+wTurbInput?.addEventListener("input", () => {
+  lockSectionIfCycling("wind");
+  windCtrl.setParams({ turbulence: Number(wTurbInput.value) });
+});
 
 // Camera UI wiring
 cameraCtrl.onChange((id) => {
@@ -999,6 +1780,8 @@ qualityMgr.onChange((q) => {
   windCtrl.setParams({ lowQuality: q.id === "low" });
   leafSystem.setParams({ qualityScale: q.id === "low" ? 0.4 : (q.id === "high" ? 1.12 : 1.0) });
   weatherParticles.setQualityScale(q.id === "low" ? 0.4 : (q.id === "high" ? 1.1 : 1.0));
+  cloudOceanSky.userData.setQuality?.(q.id);
+  saveUserSettings();
 });
 qualityBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1008,12 +1791,26 @@ qualityBtns.forEach((btn) => {
     qualityMgr.render();
   });
 });
+sceneModeBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setSceneMode(btn.dataset.sceneMode, { updateCamera: true });
+    saveUserSettings();
+    qualityMgr.render();
+  });
+});
 sourceBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
     setSceneSource(btn.dataset.source);
     if (activeSource === "glb") {
       qualityMgr.setManual({});
     }
+    qualityMgr.render();
+  });
+});
+skyBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setSkyMode(btn.dataset.sky);
+    saveUserSettings();
     qualityMgr.render();
   });
 });
@@ -1066,6 +1863,7 @@ function syncFromDayNight(dn, syncInputs = true) {
 timeSlider?.addEventListener("input", () => {
   const dn = dayNightCtrl.setTimeOfDay(Number(timeSlider.value), { instant: true, cancelAuto: true });
   syncFromDayNight(dn, false);
+  saveUserSettings();
 });
 timePresetBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1073,6 +1871,7 @@ timePresetBtns.forEach((btn) => {
     const def = DAY_NIGHT_PRESETS[id];
     if (def) worldPhysics.setMoonElongation(def.lunarElongationDeg);
     dayNightCtrl.applyPreset(id, { instant: false });
+    saveUserSettings();
     drawOrbitCanvas(performance.now() * 0.001);
   });
 });
@@ -1080,39 +1879,46 @@ timeAutoBtn?.addEventListener("click", () => {
   const next = !dayNightCtrl.getState().autoCycle;
   dayNightCtrl.setOptions({ autoCycle: next });
   applySunState({ rotation: false, revolution: false }, false);
+  saveUserSettings();
 });
 timeRaysBtn?.addEventListener("click", () => {
   dayNightCtrl.setOptions({ lightRaysEnabled: !dayNightCtrl.getState().lightRaysEnabled });
   applySunState({}, false);
+  saveUserSettings();
 });
 timeFogBtn?.addEventListener("click", () => {
   dayNightCtrl.setOptions({ fogEnabled: !dayNightCtrl.getState().fogEnabled });
   applySunState({}, false);
+  saveUserSettings();
 });
 timeSpeedInput?.addEventListener("input", () => {
   dayNightCtrl.setOptions({ cycleSpeed: Number(timeSpeedInput.value) });
   applySunState({}, false);
+  saveUserSettings();
 });
 
 azInput?.addEventListener("input", () => {
   const az = Number(azInput.value);
   dayNightCtrl.notifyManualSun(az, sunState.elevation);
   applySunState({ azimuth: az, rotation: false, revolution: false }, false);
+  saveUserSettings();
 });
 elInput?.addEventListener("input", () => {
   const el = Number(elInput.value);
   dayNightCtrl.notifyManualSun(sunState.azimuth, el);
   applySunState({ elevation: el, rotation: false, revolution: false }, false);
+  saveUserSettings();
 });
-intensityInput?.addEventListener("input", () => applySunState({ intensity: Number(intensityInput.value) }, false));
-warmthInput?.addEventListener("input", () => applySunState({ warmth: Number(warmthInput.value) }, false));
-exposureInput?.addEventListener("input", () => applySunState({ exposure: Number(exposureInput.value) }, false));
-speedInput?.addEventListener("input", () => applySunState({ speed: Number(speedInput.value) }, false));
+intensityInput?.addEventListener("input", () => { applySunState({ intensity: Number(intensityInput.value) }, false); saveUserSettings(); });
+warmthInput?.addEventListener("input", () => { applySunState({ warmth: Number(warmthInput.value) }, false); saveUserSettings(); });
+exposureInput?.addEventListener("input", () => { applySunState({ exposure: Number(exposureInput.value) }, false); saveUserSettings(); });
+speedInput?.addEventListener("input", () => { applySunState({ speed: Number(speedInput.value) }, false); saveUserSettings(); });
 rotationBtn?.addEventListener("click", () => {
   const next = !sunState.rotation;
   if (next) dayNightCtrl.setOptions({ autoCycle: false });
   worldPhysics.setOptions({ autoRotate: next });
   applySunState({ rotation: next }, false);
+  saveUserSettings();
 });
 revolutionBtn?.addEventListener("click", () => {
   const next = !sunState.revolution;
@@ -1124,25 +1930,29 @@ revolutionBtn?.addEventListener("click", () => {
     applySeasonAndWeather();
   }
   applySunState({ revolution: next }, false);
+  saveUserSettings();
 });
-shadowsBtn?.addEventListener("click", () => applySunState({ shadows: !sunState.shadows }, false));
+shadowsBtn?.addEventListener("click", () => { applySunState({ shadows: !sunState.shadows }, false); saveUserSettings(); });
 resetSunBtn?.addEventListener("click", () => {
   sunState.trail = [];
   worldPhysics.setMoonElongation(162);
   dayNightCtrl.resetToPreset(loadedPreset.sun);
   applySunState({ ...loadedPreset.sun });
+  saveUserSettings();
   drawOrbitCanvas(performance.now() * 0.001);
 });
 moonLinkBtn?.addEventListener("click", () => {
   const cur = worldPhysics.getState().linkMoonToPhysics;
   worldPhysics.setOptions({ linkMoonToPhysics: !cur });
   applySunState({}, false);
+  saveUserSettings();
   drawOrbitCanvas(performance.now() * 0.001);
 });
 tsBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
     worldPhysics.setOptions({ timeScaleId: btn.dataset.scale });
     applySunState({}, false);
+    saveUserSettings();
   });
 });
 sunPresetBtns.forEach((btn) => {
@@ -1167,6 +1977,7 @@ sunPresetBtns.forEach((btn) => {
         elevation: Number(btn.dataset.el),
       });
     }
+    saveUserSettings();
     drawOrbitCanvas(performance.now() * 0.001);
   });
 });
@@ -1315,18 +2126,116 @@ async function initializeScene({ glbUrlOverride, presetUrlOverride } = {}) {
     info.groups.foliageMeshes.forEach((m, idx) => windCtrl.patchGLBFoliageMaterial(m.material, idx));
     scene.add(loadedRoot);
 
-    // Apply initial graphics quality tier & show exact commit 3ab3a09 look as Default!
+    // Apply locked default Noon state + ALL toggles OFF, then restore any remembered user settings!
     const initialQuality = preset.quality || detectRecommendedQuality();
+    hydratingSettings = true;
     setSceneSource("classic");
+    setSkyMode("cloud_ocean");
     qualityMgr.apply(initialQuality);
-    applySunState({ ...preset.sun });
+    dayNightCtrl.setTimeOfDay(DAY_NIGHT_PRESETS.noon.hour, { instant: true, cancelAuto: true });
+    applySunState({ ...preset.sun, rotation: false, revolution: false });
+    windCtrl.setParams({ enabled: false }, { instant: true });
+    leafSystem.setParams({ enabled: false });
+    weatherCtrl.setOptions({ autoWeather: false });
+    weatherCtrl.setWeather("clear", { instant: true });
+    seasonCtrl.setSeason("autumn", { instant: true });
+
+    const saved = loadSavedUserSettings();
+    let migratedDefaults = false;
+    if (saved) {
+      if (saved.skyMode) setSkyMode(saved.skyMode);
+      if (saved.season && SEASON_EPOCH_MID[saved.season] !== undefined) {
+        worldPhysics.setEpochDays(SEASON_EPOCH_MID[saved.season]);
+        seasonCtrl.setSeason(saved.season, { instant: true });
+      }
+      if (saved.wx) {
+        weatherCtrl.setOptions({
+          intensity: saved.wx.intensity,
+          particleDensity: saved.wx.particleDensity,
+          transitionSpeed: saved.wx.transitionSpeed,
+          autoWeather: saved.wx.autoWeather,
+        });
+        seasonCtrl.setTransitionSpeed(saved.wx.transitionSpeed ?? 1.2);
+      } else if (typeof saved.autoWeather === "boolean") {
+        weatherCtrl.setOptions({ autoWeather: saved.autoWeather });
+      }
+      if (saved.weather) weatherCtrl.setWeather(saved.weather, { instant: true });
+
+      if (saved.wind) {
+        windCtrl.setParams(saved.wind, { instant: true });
+        if (saved.wind.elements) {
+          for (const [k, v] of Object.entries(saved.wind.elements)) {
+            if (v && typeof v === "object") windCtrl.setElement(k, v);
+          }
+        }
+      } else if (typeof saved.windEnabled === "boolean") {
+        windCtrl.setParams({ enabled: saved.windEnabled }, { instant: true });
+      }
+      if (typeof saved.matchTreeLeaves === "boolean") {
+        matchTreeLeaves = saved.matchTreeLeaves;
+        sec02Tree.setMatchTreeLeaves?.(matchTreeLeaves);
+        leavesMatchTreeBtn?.setAttribute("aria-pressed", String(matchTreeLeaves));
+      }
+      if (saved.leaves) {
+        leafSystem.setParams(saved.leaves);
+      } else if (typeof saved.leavesEnabled === "boolean") {
+        leafSystem.setParams({ enabled: saved.leavesEnabled });
+      }
+      if (saved.grass) {
+        syncGrassUI(sec03Items.setGrass(saved.grass));
+      }
+
+      if (typeof saved.lightRaysEnabled === "boolean") dayNightCtrl.setOptions({ lightRaysEnabled: saved.lightRaysEnabled });
+      if (typeof saved.fogEnabled === "boolean") dayNightCtrl.setOptions({ fogEnabled: saved.fogEnabled });
+      if (typeof saved.cycleSpeed === "number") dayNightCtrl.setOptions({ cycleSpeed: saved.cycleSpeed });
+      if (saved.timeScaleId) worldPhysics.setOptions({ timeScaleId: saved.timeScaleId });
+      if (typeof saved.linkMoonToPhysics === "boolean") worldPhysics.setOptions({ linkMoonToPhysics: saved.linkMoonToPhysics });
+      if (typeof saved.moonElongationDeg === "number") worldPhysics.setMoonElongation(saved.moonElongationDeg);
+
+      // Upgrade pre-Noon saved states once to the new Noon default, then persist every manual change!
+      const hasNoonRev = saved.sunDefaultRev === SUN_DEFAULT_REV;
+      if (hasNoonRev) {
+        if (typeof saved.autoCycle === "boolean") dayNightCtrl.setOptions({ autoCycle: saved.autoCycle });
+        if (typeof saved.timeOfDay === "number") dayNightCtrl.setTimeOfDay(saved.timeOfDay, { instant: true, cancelAuto: false });
+        if (saved.sun) {
+          if (saved.manualSunOverride) {
+            dayNightCtrl.notifyManualSun(saved.sun.azimuth, saved.sun.elevation);
+          }
+          applySunState({ ...saved.sun }, true);
+        } else if (typeof saved.rotation === "boolean" || typeof saved.revolution === "boolean") {
+          sunState.rotation = Boolean(saved.rotation);
+          sunState.revolution = Boolean(saved.revolution);
+          worldPhysics.setOptions({ autoRotate: sunState.rotation, autoRevolve: sunState.revolution });
+        }
+      } else {
+        migratedDefaults = true;
+      }
+
+      if (saved.source) setSceneSource(saved.source);
+      if (saved.quality === "manual" && saved.qualityManual) {
+        qualityMgr.setManual(saved.qualityManual);
+      } else if (saved.quality) {
+        qualityMgr.apply(saved.quality);
+      }
+    }
+    // Default to Full Scene (Sec 01 Island + Sec 02 Tree + Sec 03 Items).
+    // Automatically upgrade pre-Section-3 saved preferences once so new sections appear immediately.
+    const validModes = ["classic_scene", "tree_sec02", "island_sec01", "island_tree", "items_sec03", "full_scene"];
+    const hasCurrentRev = saved?.sceneRevision === SCENE_REVISION;
+    const targetMode = hasCurrentRev && validModes.includes(saved?.sceneMode) ? saved.sceneMode : "full_scene";
+    if (!hasCurrentRev && saved?.sceneMode && saved.sceneMode !== "full_scene") migratedDefaults = true;
+    setSceneMode(targetMode, { updateCamera: true });
+    hydratingSettings = false;
+    applySeasonAndWeather();
     syncWindToScene();
 
-    sky.position.copy(camera.position);
+    classicSky.position.copy(camera.position);
+    cloudOceanSky.userData.followCamera?.(camera);
     qualityMgr.render();
     drawOrbitCanvas(0);
 
     isReady = true;
+    if (migratedDefaults) saveUserSettingsNow();
     loaderUI.showSuccess("Scene ready");
   } catch (err) {
     loadError = err?.message || String(err);
@@ -1348,7 +2257,8 @@ function resize() {
   renderer.setSize(width, height, false);
   qualityMgr.resize(width, height);
   if (isReady) {
-    sky.position.copy(camera.position);
+    classicSky.position.copy(camera.position);
+    cloudOceanSky.userData.followCamera?.(camera);
     qualityMgr.render();
   }
 }
@@ -1358,6 +2268,7 @@ resize();
 let rafId = 0;
 let paused = false;
 let previous = performance.now();
+let lastRevEpochDay = -1;
 
 function animate(now) {
   if (paused) return;
@@ -1372,22 +2283,27 @@ function animate(now) {
     // Full 24h day/night wrap advances Earth's calendar by +1 day (syncs Moon phase & Seasons!)
     if (dayNightCtrl.getState().autoCycle && dnStep.timeOfDay < prevHour - 12) {
       const adv = worldPhysics.advanceDays(1.0);
-      if (adv.seasonFromEpoch !== seasonCtrl.getState().id) {
+      if (!sectionLocks.season && adv.seasonFromEpoch !== seasonCtrl.getState().id) {
         seasonCtrl.setSeason(adv.seasonFromEpoch, { instant: false });
         applySeasonAndWeather();
       }
     }
     applySunState({ azimuth: dnStep.azimuth, elevation: dnStep.elevation });
+    syncLiveCycleBar();
   } else if (sunState.rotation || sunState.revolution) {
     const nextPhysics = worldPhysics.step(dt, sunState.speed);
     if (nextPhysics) {
-      // Keep Time & Lighting clock synced smoothly during Rotation/Revolution without forcing manual override!
+      // STRICTLY COUPLED CALENDAR: Drive exact gradual 12-month season blend from epochDays!
       dayNightCtrl.setTimeOfDay(nextPhysics.solarHour, { instant: true, cancelAuto: false });
-      if (sunState.revolution && nextPhysics.seasonFromEpoch !== seasonCtrl.getState().id) {
-        seasonCtrl.setSeason(nextPhysics.seasonFromEpoch, { instant: false });
-        applySeasonAndWeather();
+      if (sunState.revolution && !sectionLocks.season) {
+        seasonCtrl.setFromEpochDays(nextPhysics.epochDays);
+        if (Math.abs(nextPhysics.epochDays - lastRevEpochDay) > 0.08 || lastRevEpochDay < 0) {
+          lastRevEpochDay = nextPhysics.epochDays;
+          applySeasonAndWeather();
+        }
       }
       applySunState({ azimuth: nextPhysics.sunAzimuth, elevation: nextPhysics.sunElevation });
+      syncLiveCycleBar();
     }
   }
 
@@ -1395,19 +2311,30 @@ function animate(now) {
   const wStep = weatherCtrl.update(dt, seasonCtrl.getState().id);
   if (sStep || wStep) applySeasonAndWeather();
 
-  // Couple real Windstorm/Fog boost & diurnal thermal wind into WindController (non-destructively!)
+  // Couple real Windstorm/Fog boost & diurnal thermal wind into WindController (skipped when Wind is locked Manual!)
   const curPhys = worldPhysics.getState();
   const wxStateNow = weatherCtrl.getState();
-  windCtrl.setWeatherBoost(wxStateNow.windBoost, curPhys.thermalFactor);
+  if (sectionLocks.wind) {
+    windCtrl.setWeatherBoost(0, 1.0);
+  } else {
+    windCtrl.setWeatherBoost(wxStateNow.windBoost, curPhys.thermalFactor);
+  }
 
-  // Real relative cloud drift accumulated along wind direction vector (never jumps!)
+  // Real relative cloud drift accumulated along wind direction vector (respects Clouds wind element!)
   const wState = windCtrl.sharedUniforms;
-  cloudDriftVec.x += wState.uWindDir.value.x * wState.uWindStrength.value * dt * 0.42;
-  cloudDriftVec.y += wState.uWindDir.value.y * wState.uWindStrength.value * dt * 0.42;
+  const wCtrlNow = windCtrl.getState();
+  const cloudEl = wCtrlNow.elements?.clouds;
+  const cloudMult = cloudEl ? (cloudEl.enabled ? cloudEl.weight : 0) : 1;
+  const cloudFlow = cloudMult * Math.max(0.18, wCtrlNow.rawStrength);
+  cloudDriftVec.x += wState.uWindDir.value.x * cloudFlow * dt * 0.48;
+  cloudDriftVec.y += wState.uWindDir.value.y * cloudFlow * dt * 0.48;
 
   windCtrl.update(dt);
   syncWindToScene();
+  const groundLeavesLive = liveCycleActive || leafSystem.getState().enabled || windCtrl.getState().enabled || wxStateNow.id !== "clear" || seasonCtrl.getState().id !== "autumn";
   classicCanopy.userData.update?.(elapsed);
+  sec02Tree.update(elapsed, dt, wCtrlNow);
+  sec03Items.update(elapsed, camera, wCtrlNow, dt, groundLeavesLive);
   fallingLeaves.update(elapsed, dt, windCtrl.getState());
   leafSystem.update(dt, windCtrl.getState());
   weatherParticles.update(dt, {
@@ -1417,9 +2344,11 @@ function animate(now) {
     nightFactor: curPhys.nightFactor,
     moonLux: curPhys.moonLuxFactor,
   });
-  sky.userData.update?.(elapsed, cloudDriftVec);
+  classicSky.userData.update?.(elapsed, cloudDriftVec);
+  cloudOceanSky.userData.update?.(elapsed, cloudDriftVec);
   cameraCtrl.update(dt);
-  sky.position.copy(camera.position);
+  classicSky.position.copy(camera.position);
+  cloudOceanSky.userData.followCamera?.(camera);
   celestial.update(camera, worldPhysics.getState(), lighting.sunLight.color);
   drawOrbitCanvas(elapsed);
   qualityMgr.render();
@@ -1438,6 +2367,10 @@ window.addEventListener("beforeunload", () => {
   seasonCtrl.dispose();
   weatherCtrl.dispose();
   weatherParticles.dispose();
+  cloudOceanSky.userData.dispose?.();
+  islandBase.dispose();
+  sec02Tree.dispose();
+  sec03Items.dispose();
   celestial.dispose();
   lighting.dispose();
   if (loadedRoot) disposeObjectResources(loadedRoot);
@@ -1465,13 +2398,26 @@ window.__AUTUMN_SCENE__ = {
   },
   setView(pos, lookAt) {
     cameraCtrl.setImmediate(pos, lookAt);
-    sky.position.copy(camera.position);
+    classicSky.position.copy(camera.position);
+    cloudOceanSky.userData.followCamera?.(camera);
     qualityMgr.render();
   },
   setCameraPreset(id, instant = true) {
     cameraCtrl.goToPreset(id, { instant });
-    sky.position.copy(camera.position);
+    classicSky.position.copy(camera.position);
+    cloudOceanSky.userData.followCamera?.(camera);
     qualityMgr.render();
+  },
+  setSkyMode(mode) {
+    setSkyMode(mode);
+    qualityMgr.render();
+    return activeSkyMode;
+  },
+  getSkyStats() {
+    return {
+      mode: activeSkyMode,
+      ...cloudOceanSky.userData.getStats?.(),
+    };
   },
   setQuality(id) {
     const state = qualityMgr.apply(id);
@@ -1482,6 +2428,61 @@ window.__AUTUMN_SCENE__ = {
     const state = qualityMgr.setManual(partial);
     qualityMgr.render();
     return state;
+  },
+  setSec02Drifting(on) {
+    sec02Tree.setDriftingVisible(on);
+    qualityMgr.render();
+  },
+  getSec03ItemsBounds() {
+    const box = new THREE.Box3().setFromObject(sec03Items.mesh);
+    return {
+      min: box.min.toArray(),
+      max: box.max.toArray(),
+      size: box.getSize(new THREE.Vector3()).toArray(),
+      visible: sec03Items.mesh.visible,
+      islandVisible: islandBase.mesh.visible,
+      treeVisible: sec02Tree.mesh.visible,
+      sceneMode,
+    };
+  },
+  getSec02TreeBounds() {
+    const box = new THREE.Box3().setFromObject(sec02Tree.mesh);
+    return {
+      min: box.min.toArray(),
+      max: box.max.toArray(),
+      size: box.getSize(new THREE.Vector3()).toArray(),
+      center: box.getCenter(new THREE.Vector3()).toArray(),
+      visible: sec02Tree.mesh.visible,
+      islandVisible: islandBase.mesh.visible,
+      sceneMode,
+    };
+  },
+  setSceneMode(mode, opts = { updateCamera: true }) {
+    setSceneMode(mode, opts);
+    qualityMgr.render();
+    return sceneMode;
+  },
+  getIslandBounds() {
+    const box = new THREE.Box3().setFromObject(islandBase.mesh);
+    return {
+      min: box.min.toArray(),
+      max: box.max.toArray(),
+      size: box.getSize(new THREE.Vector3()).toArray(),
+      center: box.getCenter(new THREE.Vector3()).toArray(),
+      visible: islandBase.mesh.visible,
+      sceneMode,
+      legacyVisible: {
+        classicGroup: classicGroup.visible,
+        glbRoot: Boolean(loadedRoot?.visible),
+        boulders: boulders.visible,
+        pebbles: pebbles.visible,
+        shortGrass: shortGrass.visible,
+        tallGrass: tallGrass.visible,
+        fallenLeaves: fallenLeaves.visible,
+        fallingLeaves: fallingLeaves.mesh.visible,
+        leafSystem: leafSystem.mesh.visible,
+      },
+    };
   },
   setSceneSource(src) {
     setSceneSource(src);
@@ -1594,8 +2595,12 @@ window.__AUTUMN_SCENE__ = {
     return dayNightCtrl.getState();
   },
   setSeason(id, instant = true) {
-    if (SEASON_EPOCH_MID[id] !== undefined) worldPhysics.setEpochDays(SEASON_EPOCH_MID[id]);
-    seasonCtrl.setSeason(id, { instant });
+    if (SEASON_EPOCH_MID[id] !== undefined) {
+      worldPhysics.setEpochDays(SEASON_EPOCH_MID[id]);
+      seasonCtrl.setFromEpochDays(SEASON_EPOCH_MID[id]);
+    } else {
+      seasonCtrl.setSeason(id, { instant });
+    }
     applySeasonAndWeather();
     weatherParticles.update(0.016, {
       weatherState: weatherCtrl.getState(),
@@ -1606,6 +2611,14 @@ window.__AUTUMN_SCENE__ = {
     });
     qualityMgr.render();
     return seasonCtrl.getState();
+  },
+  setDateDay(dayOfYear) {
+    worldPhysics.setEpochDays(dayOfYear);
+    const st = seasonCtrl.setFromEpochDays(dayOfYear);
+    applySeasonAndWeather();
+    syncLiveCycleBar();
+    qualityMgr.render();
+    return { ...st, monthName: worldPhysics.getState().monthName, dayOfMonth: worldPhysics.getState().dayOfMonth };
   },
   setWeather(id, instant = true) {
     weatherCtrl.setWeather(id, { instant });
@@ -1683,6 +2696,7 @@ window.__AUTUMN_SCENE__ = {
     if (name === "quality") setSection(qualityPanel, qualityToggle, open);
     if (name === "wind") setSection(windPanel, windToggle, open);
     if (name === "leaves") setSection(leavesPanel, leavesToggle, open);
+    if (name === "grass") setSection(grassPanel, grassToggle, open);
     if (name === "season") setSection(seasonPanel, seasonToggle, open);
     if (name === "weather") setSection(weatherPanel, weatherToggle, open);
     if (name === "export") setSection(exportPanel, exportToggle, open);
@@ -1707,6 +2721,56 @@ window.__AUTUMN_SCENE__ = {
     qualityMgr.render();
     return st;
   },
+  setGrass(partial) {
+    return updateGrassSetting(partial);
+  },
+  getGrass() {
+    return sec03Items.getGrass();
+  },
+  resetGrass() {
+    const g = sec03Items.resetGrass();
+    syncGrassUI(g);
+    saveUserSettings();
+    qualityMgr.render();
+    return g;
+  },
+  setLiveCycle(on) {
+    const res = setLiveCycle(on);
+    qualityMgr.render();
+    return res;
+  },
+  setSectionLock(key, locked) {
+    return setSectionLock(key, locked);
+  },
+  getSectionLocks() {
+    return { ...sectionLocks };
+  },
+  setWindElement(key, partial) {
+    const st = windCtrl.setElement(key, partial);
+    syncWindToScene();
+    qualityMgr.render();
+    return st;
+  },
+  setMatchTreeLeaves(on) {
+    return setMatchTreeLeaves(on);
+  },
+  getGroundLeafStats() {
+    return sec03Items.getGroundLeafStats();
+  },
+  stepGroundLeaves(steps = 16, dt = 0.5) {
+    const res = sec03Items.stepGroundLeaves(steps, dt, windCtrl.getState());
+    qualityMgr.render();
+    return res;
+  },
+  evaluateMatrixScenario(seasonId, weatherId, nightFactor = 0, twilightFactor = 0, windStrength = 0.4) {
+    return evaluateEnvironmentMatrix({
+      season: { id: seasonId },
+      weather: { id: weatherId, ...(weatherId === 'rain' ? { rain: 0.55, fogAdd: 0.0085, windBoost: 0.25, overcast: 0.45 } : weatherId === 'heavy_rain' ? { rain: 1, fogAdd: 0.0155, windBoost: 0.65, overcast: 0.78 } : weatherId === 'snow' ? { snow: 0.55, snowAccumulation: 0.55, fogAdd: 0.0095, windBoost: 0.14, overcast: 0.42 } : weatherId === 'heavy_snow' ? { snow: 1, snowAccumulation: 0.96, fogAdd: 0.021, windBoost: 0.52, overcast: 0.76 } : weatherId === 'fog' ? { fogAdd: 0.036, windBoost: -0.25, overcast: 0.55 } : weatherId === 'windstorm' ? { rain: 0.18, fogAdd: 0.011, windBoost: 1.15, overcast: 0.65 } : {}) },
+      nightFactor,
+      twilightFactor,
+      windStrength,
+    });
+  },
   stepLeaves(steps = 10, dt = 0.05) {
     for (let i = 0; i < steps; i++) leafSystem.update(dt, windCtrl.getState());
     syncLeavesUI(leafSystem.getState());
@@ -1720,7 +2784,8 @@ window.__AUTUMN_SCENE__ = {
   },
   resetView() {
     cameraCtrl.reset({ instant: true });
-    sky.position.copy(camera.position);
+    classicSky.position.copy(camera.position);
+    cloudOceanSky.userData.followCamera?.(camera);
     qualityMgr.render();
   },
   setTime(elapsedSec, dtSec = 0.016) {
@@ -1751,6 +2816,9 @@ window.__AUTUMN_SCENE__ = {
     return loadedInfo?.groups?.tree
       ? [loadedInfo.groups.tree.position.x, loadedInfo.groups.tree.position.y + 2.95, loadedInfo.groups.tree.position.z]
       : [0.2, 3.6, -0.5];
+  },
+  getShadowPhysics() {
+    return lighting.getShadowPhysics();
   },
   getState() {
     return {

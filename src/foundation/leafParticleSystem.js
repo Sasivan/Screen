@@ -142,8 +142,14 @@ export function createLeafParticleSystem({
   const mesh = new THREE.InstancedMesh(geo, mat, maxPool);
   mesh.name = 'LeafParticleSystem';
   mesh.frustumCulled = false;
-  mesh.castShadow = false;
+  mesh.castShadow = true;
   mesh.receiveShadow = false;
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    map: mat.uniforms?.uMap?.value || getMapleLeafTexture(),
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+  });
 
   const presetDef = LEAF_PRESETS[initialPreset] || LEAF_PRESETS.breeze;
   const state = {

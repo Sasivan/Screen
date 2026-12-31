@@ -170,16 +170,17 @@ export function createCelestialBodies() {
 
   const SUN_DIST = 112;
   const MOON_DIST = 104;
+  let hideSunDisc = false; // Visible adaptive Sun disc & Moon matching previous sky commit (b65c76b)!
 
   function update(camera, physics, sunColor) {
     group.position.copy(camera.position);
 
-    // Position Sun along exact sunDir & face camera
+    // Position Sun along exact sunDir & face camera (hidden when diffused cloud-ocean sky is active)
     sunMesh.position.copy(physics.sunDir).multiplyScalar(SUN_DIST);
     sunMesh.quaternion.copy(camera.quaternion);
     if (sunColor) sunMat.uniforms.uColor.value.copy(sunColor);
     const sunAbove = THREE.MathUtils.smoothstep(physics.sunElevation, -5, 4);
-    sunMesh.visible = sunAbove > 0.01;
+    sunMesh.visible = !hideSunDisc && sunAbove > 0.01;
     sunMat.uniforms.uIntensity.value = sunAbove;
 
     // Position Moon along exact moonDir (visible front & rear 360°!)
@@ -201,6 +202,10 @@ export function createCelestialBodies() {
   return {
     mesh: group,
     update,
+    setHideSunDisc(hide) {
+      hideSunDisc = Boolean(hide);
+      if (hideSunDisc) sunMesh.visible = false;
+    },
     dispose() {
       sunGeo.dispose();
       sunMat.dispose();

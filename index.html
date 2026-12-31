@@ -54,6 +54,46 @@
         </button>
 
         <div id="dock-body" class="dock-body" hidden>
+          <!-- Master Live World Start / Stop Bar (1h/s rotation + revolution + auto weather + wind + dynamic ground leaves) -->
+          <div class="live-start-bar" aria-label="Master live world simulation">
+            <button
+              type="button"
+              id="sim-start"
+              class="sim-start-btn"
+              aria-pressed="false"
+              title="Start continuous live cycle: strictly linked day/night, 12-month calendar seasons, auto weather & wind"
+            >
+              <svg class="sim-icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 5.5v13l10-6.5z" />
+              </svg>
+              <span id="sim-start-label">Start Live Cycle</span>
+            </button>
+
+            <div class="sim-speed-row" role="group" aria-label="Live cycle speed">
+              <button type="button" class="sim-speed-btn" data-scale="minute" title="Slow: 1 minute per second">Slow</button>
+              <button type="button" class="sim-speed-btn is-active" data-scale="hour" title="Normal: 1 hour per second (24s = 1 day)">Normal</button>
+              <button type="button" class="sim-speed-btn" data-scale="day" title="Fast: 1 day per second">Fast</button>
+              <button type="button" class="sim-speed-btn" data-scale="week" title="Year: 1 week per second">Year</button>
+            </div>
+
+            <div class="year-dial-wrap">
+              <canvas
+                id="year-dial-canvas"
+                width="264"
+                height="264"
+                role="slider"
+                tabindex="0"
+                aria-label="Interactive circular year date dial"
+                aria-valuemin="0"
+                aria-valuemax="364"
+                aria-valuenow="288"
+              ></canvas>
+              <input id="sim-date-slider" type="range" min="0" max="364" step="1" value="288" hidden aria-hidden="true" />
+              <span id="sim-date-val" hidden>Oct 16</span>
+            </div>
+            <p id="sim-live-status" class="sim-live-status">Oct 16 · Peak Autumn · Clear</p>
+          </div>
+
           <!-- Collapsible Celestial module (Real Sun & Moon relative physics + drag-and-drop orbit) -->
           <section class="panel-module" id="celestial-module" aria-label="Celestial Sun and Moon physics controls">
             <button
@@ -99,11 +139,12 @@
                 <em id="moon-phase-badge" class="phase-badge phase-badge-night">Waxing Gibbous · 98%</em>
               </div>
 
-              <div class="time-scale-row" role="group" aria-label="Real astronomical time scale">
-                <button type="button" class="ts-btn" data-scale="real" title="1× true real-time (24h day, 29.53d month)">Real</button>
+              <div class="time-scale-row time-scale-row-5" role="group" aria-label="Real astronomical time scale">
+                <button type="button" class="ts-btn" data-scale="real" title="1× true real-time (24h day, 365d year)">Real</button>
                 <button type="button" class="ts-btn" data-scale="minute" title="1 minute per second">1m/s</button>
-                <button type="button" class="ts-btn is-active" data-scale="hour" title="1 hour per second">1h/s</button>
+                <button type="button" class="ts-btn is-active" data-scale="hour" title="1 hour per second (24s = 1 exact day)">1h/s</button>
                 <button type="button" class="ts-btn" data-scale="day" title="1 day per second">1d/s</button>
+                <button type="button" class="ts-btn" data-scale="week" title="1 week per second (watch 1-month season transitions)">1w/s</button>
               </div>
 
               <div class="motion-row" role="group" aria-label="Live celestial motion">
@@ -308,10 +349,30 @@
 
               <div class="quality-options">
                 <div class="q-row q-row-col">
+                  <span>Active Scene</span>
+                  <div class="q-seg q-seg-3" role="group" aria-label="Active scene mode">
+                    <button type="button" class="q-seg-btn is-active" data-scene-mode="full_scene">Full Scene</button>
+                    <button type="button" class="q-seg-btn" data-scene-mode="items_sec03">Items Only</button>
+                    <button type="button" class="q-seg-btn" data-scene-mode="island_tree">Island+Tree</button>
+                    <button type="button" class="q-seg-btn" data-scene-mode="tree_sec02">Tree Only</button>
+                    <button type="button" class="q-seg-btn" data-scene-mode="island_sec01">Island Only</button>
+                    <button type="button" class="q-seg-btn" data-scene-mode="classic_scene">Legacy</button>
+                  </div>
+                </div>
+
+                <div class="q-row q-row-col">
                   <span>Tree &amp; Bark Source</span>
                   <div class="q-seg q-seg-2" role="group" aria-label="Tree rendering mode">
                     <button type="button" class="q-seg-btn is-active" data-source="classic">Classic (Ref)</button>
                     <button type="button" class="q-seg-btn" data-source="glb">GLB Mesh</button>
+                  </div>
+                </div>
+
+                <div class="q-row q-row-col">
+                  <span>Sky Environment</span>
+                  <div class="q-seg q-seg-2" role="group" aria-label="Sky environment mode">
+                    <button type="button" class="q-seg-btn is-active" data-sky="cloud_ocean">Cloud Ocean</button>
+                    <button type="button" class="q-seg-btn" data-sky="classic">Classic Blue</button>
                   </div>
                 </div>
 
@@ -403,6 +464,18 @@
                 <button type="button" id="wind-enabled" class="motion-btn" aria-pressed="true">Wind On</button>
                 <button type="button" id="wind-rotate" class="motion-btn" aria-pressed="false">Rotate Dir</button>
               </div>
+              <button type="button" class="lock-pill" data-lock="wind" aria-pressed="false" title="Auto follows Live Cycle; Manual locks this section fixed">Lifecycle: Auto</button>
+
+              <div class="q-row q-row-col">
+                <span>Reactive Elements</span>
+                <div class="wind-el-grid" role="group" aria-label="Wind reactive elements">
+                  <button type="button" class="wind-el-btn is-active" data-wind-el="tree" aria-pressed="true">Tree</button>
+                  <button type="button" class="wind-el-btn is-active" data-wind-el="grass" aria-pressed="true">Grass</button>
+                  <button type="button" class="wind-el-btn is-active" data-wind-el="leaves" aria-pressed="true">Leaves</button>
+                  <button type="button" class="wind-el-btn is-active" data-wind-el="clouds" aria-pressed="true">Clouds</button>
+                  <button type="button" class="wind-el-btn is-active" data-wind-el="water" aria-pressed="true">Water</button>
+                </div>
+              </div>
 
               <div class="wind-presets" role="group" aria-label="Wind presets">
                 <button type="button" class="wind-preset" data-wind="calm">Calm</button>
@@ -460,6 +533,10 @@
                 <button type="button" id="leaves-enabled" class="motion-btn" aria-pressed="true">Leaves On</button>
                 <button type="button" id="leaves-reset" class="sun-chip">Reset</button>
               </div>
+              <div class="motion-row">
+                <button type="button" id="leaves-match-tree" class="sun-chip" aria-pressed="true" title="Drop leaves matching the tree canopy's live seasonal color mix">Match Tree</button>
+                <button type="button" class="lock-pill" data-lock="leaves" aria-pressed="false">Auto</button>
+              </div>
 
               <div class="wind-presets" role="group" aria-label="Falling leaf presets">
                 <button type="button" class="leaf-preset" data-leaf="gentle">Gentle</button>
@@ -491,6 +568,107 @@
                 </label>
               </div>
               <p id="leaves-stats" class="export-status">150 active · 400 pool max</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Grass module (variations, textures, area, range, height, width & density) -->
+          <section class="panel-module" id="grass-module" aria-label="Grass variations, range, and density controls">
+            <button
+              type="button"
+              id="grass-toggle"
+              class="module-header"
+              aria-expanded="false"
+              aria-controls="grass-panel"
+            >
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 20V8M12 20c-1.5-5-4-8-7-10M12 20c1.5-5 4-8 7-10M8 20c-.8-3.5-2-5.5-3.5-7M16 20c.8-3.5 2-5.5 3.5-7" />
+                </svg>
+                <strong>Grass</strong>
+              </span>
+              <span class="module-meta">
+                <em id="grass-badge" class="phase-badge phase-badge-cool">Wild</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-6 6 6" />
+                </svg>
+              </span>
+            </button>
+
+            <div id="grass-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="grass-enabled" class="motion-btn" aria-pressed="true">Grass On</button>
+                <button type="button" id="grass-reset" class="sun-chip">Reset</button>
+              </div>
+              <div class="motion-row">
+                <button type="button" id="grass-seasonal" class="sun-chip" aria-pressed="true" title="Follow 12-month growth, greening, drying & winter dormancy">Season Cycle</button>
+                <button type="button" class="lock-pill" data-lock="grass" aria-pressed="false">Auto</button>
+              </div>
+
+              <div class="q-row q-row-col">
+                <span>Type</span>
+                <div class="wind-presets" role="group" aria-label="Grass shape type">
+                  <button type="button" class="grass-style-btn is-active" data-grass-style="wild">Wild</button>
+                  <button type="button" class="grass-style-btn" data-grass-style="fine">Fine</button>
+                  <button type="button" class="grass-style-btn" data-grass-style="tall">Tall</button>
+                  <button type="button" class="grass-style-btn" data-grass-style="clump">Clump</button>
+                </div>
+              </div>
+
+              <div class="q-row q-row-col">
+                <span>Texture</span>
+                <div class="wind-presets" role="group" aria-label="Grass texture palette">
+                  <button type="button" class="grass-tex-btn is-active" data-grass-tex="autumn">Autumn</button>
+                  <button type="button" class="grass-tex-btn" data-grass-tex="straw">Straw</button>
+                  <button type="button" class="grass-tex-btn" data-grass-tex="russet">Russet</button>
+                  <button type="button" class="grass-tex-btn" data-grass-tex="meadow">Meadow</button>
+                </div>
+              </div>
+
+              <div class="q-row q-row-col">
+                <span>Area</span>
+                <div class="wind-presets" role="group" aria-label="Grass coverage area">
+                  <button type="button" class="grass-area-btn is-active" data-grass-area="all">All</button>
+                  <button type="button" class="grass-area-btn" data-grass-area="mound">Mound</button>
+                  <button type="button" class="grass-area-btn" data-grass-area="outer">Outer</button>
+                  <button type="button" class="grass-area-btn" data-grass-area="rim">Rim</button>
+                </div>
+              </div>
+
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Density <em id="g-density-val">78%</em></span>
+                  <input id="g-density" type="range" min="0.1" max="1" step="0.02" value="0.78" />
+                </label>
+                <label class="sun-slider">
+                  <span>Height <em id="g-height-val">0.72×</em></span>
+                  <input id="g-height" type="range" min="0.35" max="1.6" step="0.02" value="0.72" />
+                </label>
+                <label class="sun-slider">
+                  <span>Base / Width <em id="g-width-val">0.82×</em></span>
+                  <input id="g-width" type="range" min="0.45" max="1.6" step="0.02" value="0.82" />
+                </label>
+                <label class="sun-slider">
+                  <span>Outer Range <em id="g-outer-val">92%</em></span>
+                  <input id="g-outer" type="range" min="0.3" max="1" step="0.02" value="0.92" />
+                </label>
+                <label class="sun-slider">
+                  <span>Inner Start <em id="g-inner-val">0%</em></span>
+                  <input id="g-inner" type="range" min="0" max="0.65" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Clumpiness <em id="g-clump-val">45%</em></span>
+                  <input id="g-clump" type="range" min="0" max="1" step="0.02" value="0.45" />
+                </label>
+                <label class="sun-slider">
+                  <span>Turf Underlay <em id="g-turf-val">75%</em></span>
+                  <input id="g-turf" type="range" min="0" max="1" step="0.02" value="0.75" />
+                </label>
+                <label class="sun-slider">
+                  <span>Wind Sway <em id="g-wind-val">1.00×</em></span>
+                  <input id="g-wind" type="range" min="0" max="2" step="0.05" value="1" />
+                </label>
+              </div>
+              <p id="grass-stats" class="export-status">Wild · Autumn · All</p>
             </div>
           </section>
 
@@ -531,6 +709,7 @@
               </label>
 
               <button type="button" id="season-reset" class="sun-chip full-chip">Reset Season</button>
+              <button type="button" class="lock-pill" data-lock="season" aria-pressed="false">Lifecycle: Auto</button>
               <p id="season-status" class="export-status">Oct 16 · Autumn</p>
             </div>
           </section>
@@ -585,6 +764,7 @@
                 <button type="button" id="wx-auto" class="sun-chip" aria-pressed="false">Auto Weather</button>
                 <button type="button" id="env-reset" class="sun-chip">Reset Weather</button>
               </div>
+              <button type="button" class="lock-pill" data-lock="weather" aria-pressed="false">Lifecycle: Auto</button>
 
               <p id="env-status" class="export-status">Clear · Snow 0%</p>
             </div>

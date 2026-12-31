@@ -116,9 +116,19 @@ export function createWindController(initial = {}) {
   let weatherBoost = 0; // non-destructive WeatherController wind boost (Windstorm/Fog)
   let currentThermal = 1.0;
 
+  // Per-element wind weights & toggles (Tree, Grass, Leaves, Clouds, Water)
+  const elements = {
+    tree:   { enabled: true, weight: 1.0 },
+    grass:  { enabled: true, weight: 1.0 },
+    leaves: { enabled: true, weight: 1.0 },
+    clouds: { enabled: true, weight: 1.0 },
+    water:  { enabled: true, weight: 1.0 },
+  };
+  const elFactor = (k) => (elements[k]?.enabled ? elements[k].weight : 0.0);
+
   function syncUniformValues() {
     sharedUniforms.uWindTime.value = simTime;
-    sharedUniforms.uWindStrength.value = Math.max(0, (current.intensity + weatherBoost) * currentThermal) * current.enabledValue;
+    sharedUniforms.uWindStrength.value = Math.max(0, (current.intensity + weatherBoost) * currentThermal) * current.enabledValue * elFactor('tree');
     sharedUniforms.uWindTurbulence.value = Math.min(1.5, current.turbulence + Math.max(0, weatherBoost) * 0.42);
     sharedUniforms.uWindLowQuality.value = lowQuality ? 1.0 : 0.0;
     syncDir();
@@ -315,7 +325,15 @@ export function createWindController(initial = {}) {
       speed: Number(target.speed.toFixed(2)),
       turbulence: Number(target.turbulence.toFixed(2)),
       direction: Math.round(target.direction),
+      rawStrength: Number((Math.max(0, (current.intensity + weatherBoost) * currentThermal) * current.enabledValue).toFixed(3)),
       effectiveStrength: Number(sharedUniforms.uWindStrength.value.toFixed(3)),
+      elements: {
+        tree: { ...elements.tree },
+        grass: { ...elements.grass },
+        leaves: { ...elements.leaves },
+        clouds: { ...elements.clouds },
+        water: { ...elements.water },
+      },
       autoRotate,
       lowQuality,
       simTime: Number(simTime.toFixed(3)),
@@ -328,10 +346,24 @@ export function createWindController(initial = {}) {
     syncUniformValues();
   }
 
+  function setElement(key, partial = {}) {
+    if (!elements[key]) return getState();
+    if (Object.prototype.hasOwnProperty.call(partial, 'enabled')) {
+      elements[key].enabled = Boolean(partial.enabled);
+    }
+    if (partial.weight !== undefined) {
+      elements[key].weight = THREE.MathUtils.clamp(Number(partial.weight), 0, 2.0);
+    }
+    syncUniformValues();
+    emit();
+    return getState();
+  }
+
   return {
     sharedUniforms,
     applyPreset,
     setParams,
+    setElement,
     setWeatherBoost,
     update,
     setTimeImmediate,

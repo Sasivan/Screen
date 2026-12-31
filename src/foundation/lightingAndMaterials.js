@@ -53,8 +53,10 @@ export function createLightingRig({ scene, renderer }) {
   sunLight.shadow.camera.right = 14;
   sunLight.shadow.camera.top = 15;
   sunLight.shadow.camera.bottom = -12;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.05;
+  sunLight.shadow.radius = 1.8;
+  sunLight.shadow.intensity = 0.92;
   scene.add(sunLight);
 
   const rimLight = new THREE.DirectionalLight(0xffcf88, 0.92);
@@ -85,7 +87,37 @@ export function createLightingRig({ scene, renderer }) {
   const activeDirVec = new THREE.Vector3();
   const activeColorObj = new THREE.Color();
 
-  function applySun({ azimuth, elevation, intensity, warmth, exposure, physics, fogColor, fogDensity }) {
+  let shadowDist = 22;
+  let lastShadowPhysics = {
+    source: 'sun',
+    intensity: 0.92,
+    radius: 1.8,
+    overcastDiffusion: 0,
+    moonLux: 0,
+    sunElevNorm: 0.65,
+    mapSize: 1024,
+    frustumWidth: 28,
+    texelSizeCm: 2.7,
+  };
+
+  function setShadowBounds({ left = -14, right = 14, top = 15, bottom = -12, near = 1, far = 48, dist = 22 } = {}) {
+    sunLight.shadow.camera.left = left;
+    sunLight.shadow.camera.right = right;
+    sunLight.shadow.camera.top = top;
+    sunLight.shadow.camera.bottom = bottom;
+    sunLight.shadow.camera.near = near;
+    sunLight.shadow.camera.far = far;
+    sunLight.shadow.camera.updateProjectionMatrix();
+    // Scale shadow normalBias to shadow-map texel size so huge island cliffs & boulders have zero acne stippling!
+    const frustumW = Math.max(Math.abs(right - left), Math.abs(top - bottom));
+    const mapW = sunLight.shadow.mapSize.x || 1024;
+    const texelSize = frustumW / mapW;
+    sunLight.shadow.bias = frustumW > 60 ? -0.00055 : -0.00038;
+    sunLight.shadow.normalBias = THREE.MathUtils.clamp(texelSize * 0.95, 0.035, 0.14);
+    shadowDist = dist;
+  }
+
+  function applySun({ azimuth, elevation, intensity, warmth, exposure, physics, fogColor, fogDensity, overcast = 0 }) {
     const azRad = THREE.MathUtils.degToRad(azimuth);
     const elRad = THREE.MathUtils.degToRad(elevation);
     const cosEl = Math.cos(elRad);
@@ -117,9 +149,43 @@ export function createLightingRig({ scene, renderer }) {
     const dayInt = (1.95 + elevNorm * 0.85) * intensity;
     const nightInt = (0.18 + moonLux * 1.15 * moonUp) * intensity;
 
-    sunLight.position.copy(activeDirVec).multiplyScalar(22);
+    sunLight.position.copy(activeDirVec).multiplyScalar(shadowDist);
     sunLight.color.copy(activeColorObj);
     sunLight.intensity = THREE.MathUtils.lerp(dayInt, nightInt, nightFactor);
+
+    // Real dual-source shadow physics:
+    //   - Clear Sun (0.53° angular disc): crisp warm-contrast shadows (radius ~1.65..2.35, density ~0.88..0.94)
+    //   - Overcast / Rain / Snow / Fog: atmospheric scatter widens penumbra & drops direct shadow density
+    //   - Moon at night: softer cool silver shadows scaled strictly by phase (moonLuxFactor) & horizon altitude!
+    const atmDiff = THREE.MathUtils.clamp(overcast * 0.92 + (fogDensity > 0.001 ? fogDensity * 18 : 0), 0, 1);
+    const dayRadius = THREE.MathUtils.lerp(1.65 + (1 - elevNorm) * 0.72, 4.4, atmDiff);
+    const dayShadowInt = THREE.MathUtils.lerp(0.84 + elevNorm * 0.10, 0.28, atmDiff);
+    const moonActive = moonUp * moonLux;
+    const nightRadius = THREE.MathUtils.lerp(4.2, 2.55, moonActive);
+    const nightShadowInt = THREE.MathUtils.clamp(moonActive * 0.74 * (1 - atmDiff * 0.72), 0, 0.74);
+
+    const targetRadius = THREE.MathUtils.lerp(dayRadius, nightRadius, nightFactor);
+    const targetShadowInt = THREE.MathUtils.lerp(dayShadowInt, nightShadowInt, nightFactor);
+    sunLight.shadow.radius = targetRadius;
+    sunLight.shadow.intensity = targetShadowInt;
+
+    const frustumW = Math.max(
+      Math.abs(sunLight.shadow.camera.right - sunLight.shadow.camera.left),
+      Math.abs(sunLight.shadow.camera.top - sunLight.shadow.camera.bottom),
+    );
+    const mapW = sunLight.shadow.mapSize.x || 1024;
+    lastShadowPhysics = {
+      source: nightFactor > 0.5 ? (moonActive > 0.05 ? 'moon' : 'none') : 'sun',
+      intensity: Number(targetShadowInt.toFixed(3)),
+      radius: Number(targetRadius.toFixed(2)),
+      overcastDiffusion: Number(atmDiff.toFixed(3)),
+      moonLux: Number(moonLux.toFixed(3)),
+      moonUp: Number(moonUp.toFixed(3)),
+      sunElevNorm: Number(elevNorm.toFixed(3)),
+      mapSize: mapW,
+      frustumWidth: Math.round(frustumW),
+      texelSizeCm: Number(((frustumW / mapW) * 100).toFixed(1)),
+    };
 
     rimLight.position.set(-activeDirVec.x * 16, Math.max(4, activeDirVec.y * 10), -activeDirVec.z * 16);
     rimLight.intensity = THREE.MathUtils.lerp(0.72 + intensity * 0.28, 0.22 + moonLux * 0.25, nightFactor);
@@ -139,8 +205,14 @@ export function createLightingRig({ scene, renderer }) {
     renderer.toneMappingExposure = exposure;
 
     if (fogColor && Number.isFinite(fogDensity)) {
-      fog.color.copy(fogColor);
-      fog.density = fogDensity;
+      if (fogDensity <= 0.00001) {
+        fog.density = 0;
+        scene.fog = null;
+      } else {
+        fog.color.copy(fogColor);
+        fog.density = fogDensity;
+        scene.fog = fog;
+      }
     }
 
     return { sunDirVec, sunColorObj, activeDirVec, activeColorObj, elevNorm, nightFactor };
@@ -153,7 +225,9 @@ export function createLightingRig({ scene, renderer }) {
     frontFill,
     fog,
     applySun,
+    setShadowBounds,
     setEnvironmentEnabled,
+    getShadowPhysics: () => ({ ...lastShadowPhysics }),
     dispose() {
       scene.environment = null;
       scene.fog = null;

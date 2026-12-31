@@ -30,19 +30,131 @@ export const ASTRONOMY = Object.freeze({
 export const MONTH_NAMES = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 const DAYS_PER_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-export function calendarFromEpoch(epochDays) {
-  let rem = Math.floor(((epochDays % 365) + 365) % 365);
+function smooth01(t) {
+  const c = t < 0 ? 0 : (t > 1 ? 1 : t);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Real 12-month seasonal calendar: 4 core 2-month peak seasons + 4 gradual 1-month blends
+ * (Dec–Jan Peak Winter, Feb Winter→Spring, Mar–Apr Peak Spring, May Spring→Summer,
+ *  Jun–Jul Peak Summer, Aug Summer→Autumn, Sep–Oct Peak Autumn, Nov Autumn→Winter).
+ */
+export function evaluateCalendarWeights(epochDays) {
+  const d = ((epochDays % 365) + 365) % 365;
+  let rem = Math.floor(d);
   let m = 0;
   for (; m < 12; m++) {
     if (rem < DAYS_PER_MONTH[m]) break;
     rem -= DAYS_PER_MONTH[m];
   }
   const monthIndex = Math.min(11, m);
-  const seasonFromEpoch =
-    monthIndex >= 2 && monthIndex <= 4 ? 'spring' :
-    monthIndex >= 5 && monthIndex <= 7 ? 'summer' :
-    monthIndex >= 8 && monthIndex <= 10 ? 'autumn' : 'winter';
-  return { monthIndex, monthName: MONTH_NAMES[monthIndex], dayOfMonth: rem + 1, seasonFromEpoch };
+  const dayOfMonth = rem + 1;
+  const monthFrac = (rem + (d - Math.floor(d))) / DAYS_PER_MONTH[monthIndex];
+
+  let spring = 0, summer = 0, autumn = 0, winter = 0;
+  let winterShed = 0;
+  let phaseLabel = 'Peak Autumn';
+  let dominantId = 'autumn';
+  let transitionPct = 0;
+
+  // Gradual whole-winter leaf shedding curve:
+  //   Nov 1–30:   0.00 -> 0.34 (slow early shedding starts)
+  //   Dec 1–Jan 18: 0.34 -> 0.92 (dwindling bronze-russet crown lasts all winter!)
+  //   Jan 19–25:  0.92 -> 1.00 -> 0.92 (brief ~6-day full-bare peak ONLY!)
+  //   Jan 26–31:  0.92 -> 0.78 (recovery begins)
+  //   Feb 1–28:   0.78 -> 0.00 (gradual budding back into Spring!)
+  if (monthIndex === 10) {
+    winterShed = smooth01(monthFrac) * 0.34;
+  } else if (monthIndex === 11) {
+    // Dec 1..31 (31 days out of 49 in Dec1..Jan18)
+    winterShed = 0.34 + (monthFrac * (31 / 49)) * (0.92 - 0.34);
+  } else if (monthIndex === 0) {
+    if (dayOfMonth <= 18) {
+      const f = (31 + (dayOfMonth - 1) + (d - Math.floor(d))) / 49;
+      winterShed = 0.34 + f * (0.92 - 0.34);
+    } else if (dayOfMonth <= 25) {
+      // Brief ~7-day peak trough around Jan 22 (1.0 = bare tree for only a few days!)
+      const p = (dayOfMonth - 18) / 7;
+      const bell = Math.sin(p * Math.PI);
+      winterShed = 0.92 + bell * 0.08;
+    } else {
+      const r = (dayOfMonth - 25) / 6;
+      winterShed = 0.92 - r * (0.92 - 0.78);
+    }
+  } else if (monthIndex === 1) {
+    winterShed = 0.78 * (1 - smooth01(monthFrac));
+  }
+
+  if (monthIndex === 11 || monthIndex === 0) {
+    // Dec 1 – Jan 31: Peak Winter (62 days)
+    winter = 1;
+    phaseLabel = winterShed >= 0.97 ? 'Peak Winter (Bare)' : 'Peak Winter';
+    dominantId = 'winter';
+  } else if (monthIndex === 1) {
+    // Feb 1 – Feb 28: Gradual Winter → Spring (28 days)
+    const t = smooth01(monthFrac);
+    winter = 1 - t;
+    spring = t;
+    transitionPct = Math.round(t * 100);
+    phaseLabel = `Winter → Spring ${transitionPct}%`;
+    dominantId = t >= 0.5 ? 'spring' : 'winter';
+  } else if (monthIndex === 2 || monthIndex === 3) {
+    // Mar 1 – Apr 30: Peak Spring (61 days)
+    spring = 1;
+    phaseLabel = 'Peak Spring';
+    dominantId = 'spring';
+  } else if (monthIndex === 4) {
+    // May 1 – May 31: Gradual Spring → Summer (31 days)
+    const t = smooth01(monthFrac);
+    spring = 1 - t;
+    summer = t;
+    transitionPct = Math.round(t * 100);
+    phaseLabel = `Spring → Summer ${transitionPct}%`;
+    dominantId = t >= 0.5 ? 'summer' : 'spring';
+  } else if (monthIndex === 5 || monthIndex === 6) {
+    // Jun 1 – Jul 31: Peak Summer (61 days)
+    summer = 1;
+    phaseLabel = 'Peak Summer';
+    dominantId = 'summer';
+  } else if (monthIndex === 7) {
+    // Aug 1 – Aug 31: Gradual Summer → Autumn (31 days)
+    const t = smooth01(monthFrac);
+    summer = 1 - t;
+    autumn = t;
+    transitionPct = Math.round(t * 100);
+    phaseLabel = `Summer → Autumn ${transitionPct}%`;
+    dominantId = t >= 0.5 ? 'autumn' : 'summer';
+  } else if (monthIndex === 8 || monthIndex === 9) {
+    // Sep 1 – Oct 31: Peak Autumn (61 days)
+    autumn = 1;
+    phaseLabel = 'Peak Autumn';
+    dominantId = 'autumn';
+  } else {
+    // Nov 1 – Nov 30: Gradual Autumn → Winter (30 days)
+    const t = smooth01(monthFrac);
+    autumn = 1 - t;
+    winter = t;
+    transitionPct = Math.round(t * 100);
+    phaseLabel = `Autumn → Winter ${transitionPct}%`;
+    dominantId = t >= 0.5 ? 'winter' : 'autumn';
+  }
+
+  return {
+    dayOfYear: Math.floor(d) + 1,
+    monthIndex,
+    monthName: MONTH_NAMES[monthIndex],
+    dayOfMonth,
+    seasonFromEpoch: dominantId,
+    phaseLabel,
+    transitionPct,
+    winterShed: Number(winterShed.toFixed(4)),
+    weights: { spring, summer, autumn, winter },
+  };
+}
+
+export function calendarFromEpoch(epochDays) {
+  return evaluateCalendarWeights(epochDays);
 }
 
 export const TIME_SCALES = Object.freeze({
@@ -50,6 +162,7 @@ export const TIME_SCALES = Object.freeze({
   minute: Object.freeze({ id: 'minute', label: '1m/s', factor: 60 }),
   hour: Object.freeze({ id: 'hour', label: '1h/s', factor: 3600 }),
   day: Object.freeze({ id: 'day', label: '1d/s', factor: 86400 }),
+  week: Object.freeze({ id: 'week', label: '1w/s', factor: 604800 }),
 });
 
 function clamp(v, lo, hi) {
@@ -265,12 +378,17 @@ export function createWorldPhysics(initial = {}) {
     const simDays = simSec / ASTRONOMY.SOLAR_DAY_SEC;
 
     if (autoRotate) {
-      // Exact Earth solar rotation: 360° per 24.000 h (15°/hour)
+      // STRICTLY COUPLED REAL CALENDAR:
+      // 24.000 h solar rotation (15°/h) advances epochDays by EXACTLY +1.0 calendar day!
+      // Multiple full day/night cycles happen naturally inside every 2-month peak season & 1-month blend!
       const dHour = simSec / 3600;
       solarHour = (solarHour + dHour + 24) % 24;
       sunAzimuth = wrap180(sunAzimuth + dHour * 15.0);
 
-      // Compute realistic solar altitude arc using latitude & seasonal declination
+      if (autoRevolve) {
+        epochDays = (epochDays + simDays) % ASTRONOMY.TROPICAL_YEAR_DAYS;
+      }
+
       const decl = ASTRONOMY.EARTH_AXIAL_TILT_DEG * Math.sin((epochDays - 80) * (Math.PI * 2 / ASTRONOMY.TROPICAL_YEAR_DAYS));
       const latR = THREE.MathUtils.degToRad(latitudeDeg);
       const declR = THREE.MathUtils.degToRad(decl);
@@ -284,25 +402,18 @@ export function createWorldPhysics(initial = {}) {
       } else {
         lunarAzimuth = wrap180(lunarAzimuth + simDays * (360 - 360 / ASTRONOMY.LUNAR_SIDEREAL_DAYS));
       }
-    }
-
-    if (autoRevolve) {
-      // Orbital revolution advances Earth's year (365.2422 d) -> months -> seasons + Moon synodic month!
-      // Keep readable speed even when Rotation & Revolution are both enabled!
-      const revRate = timeScaleId === 'real'
-        ? simDays
-        : Math.min(realDtSec, 0.05) * speedMul * (timeScaleId === 'day' ? 18.0 : (timeScaleId === 'hour' ? 8.5 : 1.8));
-      epochDays = (epochDays + revRate) % ASTRONOMY.TROPICAL_YEAR_DAYS;
-      lunarElongationDeg = wrap180(lunarElongationDeg + revRate * (360 / ASTRONOMY.LUNAR_SYNODIC_DAYS));
-      if (!autoRotate) {
-        // Reflect seasonal declination change on solar elevation
-        const decl = ASTRONOMY.EARTH_AXIAL_TILT_DEG * Math.sin((epochDays - 80) * (Math.PI * 2 / ASTRONOMY.TROPICAL_YEAR_DAYS));
-        const latR = THREE.MathUtils.degToRad(latitudeDeg);
-        const declR = THREE.MathUtils.degToRad(decl);
-        const haR = THREE.MathUtils.degToRad((solarHour - 12) * 15);
-        const sinEl = Math.sin(latR) * Math.sin(declR) + Math.cos(latR) * Math.cos(declR) * Math.cos(haR);
-        sunElevation = clamp(THREE.MathUtils.radToDeg(Math.asin(clamp(sinEl, -1, 1))), -24, 88);
-      }
+    } else if (autoRevolve) {
+      // Revolution-only mode: smoothly travels across the 12-month calendar at the exact chosen scale
+      // (without snapping months inside 1 second during 'hour' scale!).
+      const revDays = timeScaleId === 'real' ? simDays : Math.max(simDays, Math.min(realDtSec, 0.05) * speedMul * (timeScaleId === 'minute' ? 0.15 : 0));
+      epochDays = (epochDays + revDays) % ASTRONOMY.TROPICAL_YEAR_DAYS;
+      lunarElongationDeg = wrap180(lunarElongationDeg + revDays * (360 / ASTRONOMY.LUNAR_SYNODIC_DAYS));
+      const decl = ASTRONOMY.EARTH_AXIAL_TILT_DEG * Math.sin((epochDays - 80) * (Math.PI * 2 / ASTRONOMY.TROPICAL_YEAR_DAYS));
+      const latR = THREE.MathUtils.degToRad(latitudeDeg);
+      const declR = THREE.MathUtils.degToRad(decl);
+      const haR = THREE.MathUtils.degToRad((solarHour - 12) * 15);
+      const sinEl = Math.sin(latR) * Math.sin(declR) + Math.cos(latR) * Math.cos(declR) * Math.cos(haR);
+      sunElevation = clamp(THREE.MathUtils.radToDeg(Math.asin(clamp(sinEl, -1, 1))), -24, 88);
     }
 
     recomputeVectors();
