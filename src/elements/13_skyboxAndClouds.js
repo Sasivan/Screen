@@ -33,6 +33,7 @@ export function createSkyboxAndClouds() {
       uSeasonSummer: { value: 0.0 },
       uSeasonAutumn: { value: 1.0 },
       uSeasonWinter: { value: 0.0 },
+      uShowClouds: { value: 1.0 },
       uCloudDrift: { value: new THREE.Vector2(0, 0) },
     },
     vertexShader: `
@@ -61,6 +62,7 @@ export function createSkyboxAndClouds() {
       uniform float uSeasonSummer;
       uniform float uSeasonAutumn;
       uniform float uSeasonWinter;
+      uniform float uShowClouds;
       uniform vec2 uCloudDrift;
       varying vec3 vWorldDir;
 
@@ -257,10 +259,10 @@ export function createSkyboxAndClouds() {
         float cirrusBand = smoothstep(0.16, 0.34, h) * (1.0 - smoothstep(0.76, 0.94, h));
         float cirrusMask = smoothstep(0.60, 0.80, s1 * 0.76 + s2 * 0.32) * cirrusBand * wispEnv;
         vec3 cirrusCol = mix(mix(vec3(0.86, 0.96, 1.0), uSunColor, 0.16), vec3(0.42, 0.56, 0.78) * (0.45 + 0.55 * uMoonLux), uNightFactor);
-        sky = mix(sky, cirrusCol, cirrusMask * mix(0.62, 0.34, uNightFactor));
+        sky = mix(sky, cirrusCol, cirrusMask * mix(0.62, 0.34, uNightFactor) * uShowClouds);
 
         // 3) Smaller Scattered Soft-Cotton Cumulus Clouds lit by Sun/Moon & Season!
-        if (h > -0.02) {
+        if (h > -0.02 && uShowClouds > 0.01) {
           float d = cloudField(dir, h, uTime);
           float alpha = smoothstep(0.28, 0.42, d) * 0.88;
           if (alpha > 0.004) {
@@ -336,6 +338,10 @@ export function createSkyboxAndClouds() {
 
   group.userData.setOvercast = (amt) => {
     skyMat.uniforms.uOvercast.value = amt;
+  };
+
+  group.userData.setCloudsVisible = (on) => {
+    skyMat.uniforms.uShowClouds.value = on ? 1.0 : 0.0;
   };
 
   group.userData.setSeason = (s) => {

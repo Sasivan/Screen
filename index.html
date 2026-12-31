@@ -36,24 +36,75 @@
         </div>
       </div>
 
-      <!-- Modular right-side control dock (master ^ toggle hides/shows everything) -->
-      <aside class="sun-dock" id="control-dock" aria-label="Scene controls">
-        <button
-          type="button"
-          id="dock-toggle"
-          class="dock-toggle"
-          aria-expanded="false"
-          aria-controls="dock-body"
-          title="Hide or show all controls"
-        >
-          <span class="dock-toggle-dot" id="sun-status-dot" aria-hidden="true"></span>
-          <span class="dock-toggle-label">Controls</span>
-          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 14l6-6 6 6" />
-          </svg>
-        </button>
+      <!-- Modular right-side Admin / Dev control dock (pin, stretch, reset-all, per-section resets) -->
+      <aside class="sun-dock" id="control-dock" aria-label="Scene admin controls">
+        <div id="panel-resize-handle" class="panel-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize control panel" title="Drag to resize panel"></div>
+        <div class="dock-top-actions">
+          <button
+            type="button"
+            id="panel-pin"
+            class="dock-icon-btn"
+            aria-pressed="false"
+            title="Pin panel to right side and shift scene left"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6z" />
+              <path d="M12 15v5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="dock-toggle"
+            class="dock-toggle"
+            aria-expanded="false"
+            aria-controls="dock-body"
+            title="Hide or show all controls"
+          >
+            <span class="dock-toggle-dot" id="sun-status-dot" aria-hidden="true"></span>
+            <span class="dock-toggle-label">Admin</span>
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 14l6-6 6 6" />
+            </svg>
+          </button>
+        </div>
 
         <div id="dock-body" class="dock-body" hidden>
+          <!-- Global Admin Toolbar -->
+          <div class="admin-toolbar" aria-label="Admin panel actions">
+            <span class="admin-tag">Admin Dev Panel</span>
+            <button
+              type="button"
+              id="reset-all-btn"
+              class="reset-all-btn"
+              title="Reset all sections to default (Autumn, Sunset, Clear, all elements visible)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span>Reset All</span>
+            </button>
+          </div>
+
+          <!-- Saved Presets Manager (save/load complete toggle & override configurations) -->
+          <section class="preset-card" id="preset-card" aria-label="Saved environment presets">
+            <div class="preset-head">
+              <span class="preset-title">Presets</span>
+              <div class="preset-actions">
+                <select id="preset-select" class="preset-select" aria-label="Jump to preset">
+                  <option value="">Choose...</option>
+                </select>
+                <button type="button" id="preset-add-btn" class="preset-add-btn" title="Save current toggle configuration as a named preset">+ Add</button>
+              </div>
+            </div>
+            <form id="preset-save-form" class="preset-save-form" hidden>
+              <input id="preset-name-input" type="text" maxlength="32" placeholder="Preset name..." aria-label="New preset name" />
+              <button type="submit" class="preset-confirm-btn">Save</button>
+              <button type="button" id="preset-cancel-btn" class="preset-cancel-btn" aria-label="Cancel">×</button>
+            </form>
+            <div id="preset-list" class="preset-list" role="group" aria-label="Activate saved preset"></div>
+          </section>
+
           <!-- Master Live World Start / Stop Bar (1h/s rotation + revolution + auto weather + wind + dynamic ground leaves) -->
           <div class="live-start-bar" aria-label="Master live world simulation">
             <button
@@ -767,6 +818,191 @@
               <button type="button" class="lock-pill" data-lock="weather" aria-pressed="false">Lifecycle: Auto</button>
 
               <p id="env-status" class="export-status">Clear · Snow 0%</p>
+            </div>
+          </section>
+
+          <!-- Admin: Sky & Upper Clouds -->
+          <section class="panel-module" id="sky-admin-module" aria-label="Upper sky and clouds admin controls">
+            <button type="button" id="sky-admin-toggle" class="module-header" aria-expanded="false" aria-controls="sky-admin-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 18h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 9 9.5a4 4 0 0 0-2 8.5Z" />
+                </svg>
+                <strong>Sky &amp; Upper Clouds</strong>
+              </span>
+              <span class="module-meta">
+                <em id="sky-admin-badge" class="phase-badge phase-badge-cool">On</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="sky-admin-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="adm-sky-clouds" class="motion-btn" aria-pressed="true">Upper Clouds On</button>
+                <button type="button" id="adm-overcast-auto" class="sun-chip" aria-pressed="true">Overcast Auto</button>
+              </div>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Cloud Drift Speed <em id="adm-cloud-speed-val">1.00×</em></span>
+                  <input id="adm-cloud-speed" type="range" min="0" max="3" step="0.05" value="1" />
+                </label>
+                <label class="sun-slider">
+                  <span>Overcast Amount <em id="adm-overcast-val">Auto</em></span>
+                  <input id="adm-overcast" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Admin: Cloud Ocean (Below Land) -->
+          <section class="panel-module" id="ocean-cloud-module" aria-label="Lower cloud ocean admin controls">
+            <button type="button" id="ocean-cloud-toggle" class="module-header" aria-expanded="false" aria-controls="ocean-cloud-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 16c2.2 0 2.2-1.8 4.4-1.8s2.2 1.8 4.4 1.8 2.2-1.8 4.4-1.8 2.2 1.8 4.4 1.8" />
+                  <path d="M4 11.5h16a3 3 0 0 0-3-3h-1a4 4 0 0 0-7.7-.8A2.8 2.8 0 0 0 4 11.5Z" />
+                </svg>
+                <strong>Cloud Ocean</strong>
+              </span>
+              <span class="module-meta">
+                <em id="ocean-cloud-badge" class="phase-badge phase-badge-cool">On</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="ocean-cloud-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="adm-ocean-vis" class="motion-btn" aria-pressed="true">Ocean On</button>
+              </div>
+              <div class="q-row q-row-col">
+                <span>Volumetric Steps</span>
+                <div class="q-seg q-seg-3" role="group" aria-label="Cloud ocean quality">
+                  <button type="button" class="adm-ocean-q-btn" data-ocean-q="low">Low</button>
+                  <button type="button" class="adm-ocean-q-btn" data-ocean-q="medium">Med</button>
+                  <button type="button" class="adm-ocean-q-btn is-active" data-ocean-q="high">High</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Admin: Tree & Bark (Wood) -->
+          <section class="panel-module" id="tree-admin-module" aria-label="Tree trunk, branches and canopy admin controls">
+            <button type="button" id="tree-admin-toggle" class="module-header" aria-expanded="false" aria-controls="tree-admin-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 21v-8m0 0-4-4m4 4 4-4M12 13V9" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <strong>Tree &amp; Bark</strong>
+              </span>
+              <span class="module-meta">
+                <em id="tree-admin-badge" class="phase-badge phase-badge-cool">On</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="tree-admin-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="adm-wood-vis" class="motion-btn" aria-pressed="true">Wood On</button>
+                <button type="button" id="adm-canopy-vis" class="motion-btn" aria-pressed="true">Canopy On</button>
+              </div>
+              <div class="motion-row">
+                <button type="button" id="adm-shed-auto" class="sun-chip full-chip" aria-pressed="true">Winter Shed: Auto</button>
+              </div>
+              <label class="sun-slider">
+                <span>Manual Shed Override <em id="adm-shed-val">Auto</em></span>
+                <input id="adm-shed" type="range" min="0" max="1" step="0.02" value="0" />
+              </label>
+            </div>
+          </section>
+
+          <!-- Admin: Rocks & Pathway -->
+          <section class="panel-module" id="rocks-admin-module" aria-label="Rocks, boulders, pebbles and pathway admin controls">
+            <button type="button" id="rocks-admin-toggle" class="module-header" aria-expanded="false" aria-controls="rocks-admin-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 18 7 9l6-3 5 4 2 8Z" />
+                </svg>
+                <strong>Rocks &amp; Pathway</strong>
+              </span>
+              <span class="module-meta">
+                <em id="rocks-admin-badge" class="phase-badge phase-badge-cool">All On</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="rocks-admin-panel" class="module-body" hidden>
+              <div class="wind-el-grid" role="group" aria-label="Rock and terrain visibility">
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="pathway" aria-pressed="true">Pathway</button>
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="boulders" aria-pressed="true">Boulders</button>
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="pebbles" aria-pressed="true">Pebbles</button>
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="island" aria-pressed="true">Island</button>
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="turf" aria-pressed="true">Turf</button>
+                <button type="button" class="adm-vis-btn is-active" data-vis-el="roots" aria-pressed="true">Roots</button>
+              </div>
+              <div class="motion-row">
+                <button type="button" id="adm-stone-rough-auto" class="sun-chip full-chip" aria-pressed="true">Roughness: Auto</button>
+              </div>
+              <label class="sun-slider">
+                <span>Stone Roughness <em id="adm-stone-rough-val">Auto</em></span>
+                <input id="adm-stone-rough" type="range" min="0.28" max="0.96" step="0.02" value="0.78" />
+              </label>
+            </div>
+          </section>
+
+          <!-- Admin: Water & Ice -->
+          <section class="panel-module" id="water-admin-module" aria-label="Water, waterfalls, mist and ice admin controls">
+            <button type="button" id="water-admin-toggle" class="module-header" aria-expanded="false" aria-controls="water-admin-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z" />
+                </svg>
+                <strong>Water &amp; Ice</strong>
+              </span>
+              <span class="module-meta">
+                <em id="water-admin-badge" class="phase-badge phase-badge-cool">Live</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="water-admin-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="adm-water-vis" class="motion-btn" aria-pressed="true">Water On</button>
+                <button type="button" id="adm-mist-vis" class="motion-btn" aria-pressed="true">Mist On</button>
+              </div>
+              <div class="motion-row">
+                <button type="button" id="adm-ice-auto" class="sun-chip" aria-pressed="true">Ice Auto</button>
+                <button type="button" id="adm-flow-auto" class="sun-chip" aria-pressed="true">Flow Auto</button>
+              </div>
+              <div class="slider-stack">
+                <label class="sun-slider">
+                  <span>Ice Freeze <em id="adm-ice-val">Auto</em></span>
+                  <input id="adm-ice" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+                <label class="sun-slider">
+                  <span>Flow Speed <em id="adm-flow-val">Auto</em></span>
+                  <input id="adm-flow" type="range" min="0" max="2.5" step="0.05" value="1" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Admin: Shadows (Sun & Moon Dual-Source Physics) -->
+          <section class="panel-module" id="shadows-admin-module" aria-label="Sun and Moon shadow physics controls">
+            <button type="button" id="shadows-admin-toggle" class="module-header" aria-expanded="false" aria-controls="shadows-admin-panel">
+              <span class="module-title">
+                <svg class="module-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="10" cy="10" r="5" />
+                  <path d="M13 13l7 7M9 17l5 5" />
+                </svg>
+                <strong>Shadows</strong>
+              </span>
+              <span class="module-meta">
+                <em id="shadows-admin-badge" class="phase-badge phase-badge-cool">Sun</em>
+                <svg class="chevron chevron-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6" /></svg>
+              </span>
+            </button>
+            <div id="shadows-admin-panel" class="module-body" hidden>
+              <div class="motion-row">
+                <button type="button" id="adm-canopy-shad" class="motion-btn" aria-pressed="true">Leaf Shad</button>
+                <button type="button" id="adm-drift-shad" class="motion-btn" aria-pressed="true">Fall Shad</button>
+              </div>
+              <p id="adm-shadow-stats" class="export-status">Sun · Density 0.88 · Radius 2.08 · 8.1cm</p>
             </div>
           </section>
 

@@ -1198,10 +1198,31 @@ export function createAutumnMapleSec02({
 
   group.scale.setScalar(scale);
 
+  let canopyCastShadows = true;
+  let driftCastShadows = true;
+
   return {
     mesh: group,
     setDriftingVisible(on) {
       driftMesh.visible = Boolean(on);
+    },
+    setWoodVisible(on) {
+      woodMesh.visible = Boolean(on);
+    },
+    setCanopyVisible(on) {
+      for (const m of foliageMeshes) m.visible = Boolean(on);
+    },
+    setCanopyShadows(on) {
+      canopyCastShadows = Boolean(on);
+      for (const m of foliageMeshes) m.castShadow = canopyCastShadows;
+    },
+    setDriftingShadows(on) {
+      driftCastShadows = Boolean(on);
+      driftMesh.castShadow = driftCastShadows;
+    },
+    setWinterShedOverride(val) {
+      if (val === null || val === undefined) return;
+      for (const m of foliageMats) m.uniforms.uWinterShed.value = THREE.MathUtils.clamp(Number(val), 0, 1);
     },
     update(elapsed, dt = 0.016, windState = null) {
       for (const m of foliageMats) m.uniforms.uTime.value = elapsed;

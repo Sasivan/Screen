@@ -2249,8 +2249,45 @@ async function initializeScene({ glbUrlOverride, presetUrlOverride } = {}) {
 const initialDockOpen = window.innerWidth >= 900;
 setPanelOpen(initialDockOpen);
 
+const panelPinBtn = document.querySelector("#panel-pin");
+const panelResizeHandle = document.querySelector("#panel-resize-handle");
+const resetAllBtn = document.querySelector("#reset-all-btn");
+let panelPinned = false;
+let dockWidth = 296;
+const adminState = {
+  skyCloudsVisible: true,
+  cloudSpeed: 1.0,
+  overcastAuto: true,
+  overcastVal: 0.0,
+  oceanVisible: true,
+  oceanQuality: "high",
+  woodVisible: true,
+  canopyVisible: true,
+  shedAuto: true,
+  shedVal: 0.0,
+  stoneRoughAuto: true,
+  stoneRoughVal: 0.78,
+  waterVisible: true,
+  mistVisible: true,
+  iceAuto: true,
+  iceVal: 0.0,
+  flowAuto: true,
+  flowVal: 1.0,
+  canopyShad: true,
+  driftShad: true,
+  vis: { pathway: true, boulders: true, pebbles: true, island: true, turf: true, roots: true },
+};
+
+function applyDockLayout() {
+  document.documentElement.style.setProperty("--dock-w", `${dockWidth}px`);
+  document.body.classList.toggle("panel-pinned", panelPinned);
+  panelPinBtn?.setAttribute("aria-pressed", String(panelPinned));
+  if (panelPinned) setPanelOpen(true);
+  resize();
+}
+
 function resize() {
-  const width = Math.max(1, window.innerWidth);
+  const width = Math.max(240, panelPinned ? window.innerWidth - dockWidth : window.innerWidth);
   const height = Math.max(1, window.innerHeight);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
@@ -2320,14 +2357,34 @@ function animate(now) {
     windCtrl.setWeatherBoost(wxStateNow.windBoost, curPhys.thermalFactor);
   }
 
-  // Real relative cloud drift accumulated along wind direction vector (respects Clouds wind element!)
+  // Real relative cloud drift accumulated along wind direction vector (respects Clouds wind element + Admin speed!)
   const wState = windCtrl.sharedUniforms;
   const wCtrlNow = windCtrl.getState();
   const cloudEl = wCtrlNow.elements?.clouds;
   const cloudMult = cloudEl ? (cloudEl.enabled ? cloudEl.weight : 0) : 1;
-  const cloudFlow = cloudMult * Math.max(0.18, wCtrlNow.rawStrength);
+  const cloudFlow = cloudMult * Math.max(0.18, wCtrlNow.rawStrength) * (adminState.cloudSpeed ?? 1.0);
   cloudDriftVec.x += wState.uWindDir.value.x * cloudFlow * dt * 0.48;
   cloudDriftVec.y += wState.uWindDir.value.y * cloudFlow * dt * 0.48;
+
+  if (!adminState.overcastAuto) {
+    classicSky.userData.setOvercast?.(adminState.overcastVal);
+    cloudOceanSky.userData.setOvercast?.(adminState.overcastVal);
+  }
+  if (!adminState.shedAuto) sec02Tree.setWinterShedOverride?.(adminState.shedVal);
+  if (!adminState.stoneRoughAuto || !adminState.iceAuto || !adminState.flowAuto) {
+    sec03Items.applyAdminOverrides?.({
+      stoneRoughness: adminState.stoneRoughAuto ? null : adminState.stoneRoughVal,
+      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
+      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
+    });
+  }
+  const admShadStats = document.querySelector("#adm-shadow-stats");
+  const admShadBadge = document.querySelector("#shadows-admin-badge");
+  if (admShadStats && lighting.getShadowPhysics) {
+    const sp = lighting.getShadowPhysics();
+    if (admShadBadge) admShadBadge.textContent = sp.source === "moon" ? "Moon" : (sp.source === "none" ? "None" : "Sun");
+    admShadStats.textContent = `${sp.source === "moon" ? "Moon" : (sp.source === "none" ? "None" : "Sun")} · Density ${sp.intensity.toFixed(2)} · Radius ${sp.radius.toFixed(2)} · ${sp.texelSizeCm}cm`;
+  }
 
   windCtrl.update(dt);
   syncWindToScene();
@@ -2817,6 +2874,22 @@ window.__AUTUMN_SCENE__ = {
       ? [loadedInfo.groups.tree.position.x, loadedInfo.groups.tree.position.y + 2.95, loadedInfo.groups.tree.position.z]
       : [0.2, 3.6, -0.5];
   },
+  setPanelPinned(on) {
+    panelPinned = Boolean(on);
+    applyDockLayout();
+    saveUserSettings();
+    return { panelPinned, dockWidth };
+  },
+  setDockWidth(px) {
+    dockWidth = THREE.MathUtils.clamp(Math.round(Number(px) || 296), 256, 540);
+    applyDockLayout();
+    saveUserSettings();
+    return dockWidth;
+  },
+  resetAllSections() {
+    resetAllAdminSections();
+    return { reset: true, season: seasonCtrl.getState().id, time: dayNightCtrl.getState().preset };
+  },
   getShadowPhysics() {
     return lighting.getShadowPhysics();
   },
@@ -2893,6 +2966,652 @@ window.__AUTUMN_SCENE__ = {
     };
   },
 };
+
+// -------------------------------------------------------------------------
+// Admin / Dev Panel Wiring (Pin, Stretch Resize, Global Reset All,
+// Per-Section Reset Icons & All Element Admin Sections)
+// -------------------------------------------------------------------------
+panelPinBtn?.addEventListener("click", () => {
+  panelPinned = !panelPinned;
+  applyDockLayout();
+  try { localStorage.setItem("autumn-admin-pin", panelPinned ? "1" : "0"); } catch {}
+});
+
+let draggingDock = false;
+panelResizeHandle?.addEventListener("pointerdown", (e) => {
+  draggingDock = true;
+  document.body.classList.add("resizing-dock");
+  panelResizeHandle.setPointerCapture(e.pointerId);
+});
+panelResizeHandle?.addEventListener("pointermove", (e) => {
+  if (!draggingDock) return;
+  dockWidth = THREE.MathUtils.clamp(Math.round(window.innerWidth - e.clientX), 256, 540);
+  document.documentElement.style.setProperty("--dock-w", `${dockWidth}px`);
+  resize();
+});
+const stopDockResize = (e) => {
+  if (!draggingDock) return;
+  draggingDock = false;
+  document.body.classList.remove("resizing-dock");
+  if (panelResizeHandle?.hasPointerCapture(e.pointerId)) panelResizeHandle.releasePointerCapture(e.pointerId);
+  try { localStorage.setItem("autumn-admin-width", String(dockWidth)); } catch {}
+};
+panelResizeHandle?.addEventListener("pointerup", stopDockResize);
+panelResizeHandle?.addEventListener("pointercancel", stopDockResize);
+
+// Bind all 6 new Admin collapsible modules
+const adminSections = [
+  ["#sky-admin-toggle", "#sky-admin-panel"],
+  ["#ocean-cloud-toggle", "#ocean-cloud-panel"],
+  ["#tree-admin-toggle", "#tree-admin-panel"],
+  ["#rocks-admin-toggle", "#rocks-admin-panel"],
+  ["#water-admin-toggle", "#water-admin-panel"],
+  ["#shadows-admin-toggle", "#shadows-admin-panel"],
+];
+adminSections.forEach(([tSel, pSel]) => {
+  const t = document.querySelector(tSel);
+  const p = document.querySelector(pSel);
+  t?.addEventListener("click", () => setSection(p, t, p?.hidden ?? true));
+});
+
+// Wire Sky & Upper Clouds Admin
+const admSkyClouds = document.querySelector("#adm-sky-clouds");
+const admOvercastAuto = document.querySelector("#adm-overcast-auto");
+const admCloudSpeed = document.querySelector("#adm-cloud-speed");
+const admCloudSpeedVal = document.querySelector("#adm-cloud-speed-val");
+const admOvercast = document.querySelector("#adm-overcast");
+const admOvercastVal = document.querySelector("#adm-overcast-val");
+const skyAdmBadge = document.querySelector("#sky-admin-badge");
+function syncSkyAdminUI(doRender = true) {
+  admSkyClouds?.setAttribute("aria-pressed", String(adminState.skyCloudsVisible));
+  if (admSkyClouds) admSkyClouds.textContent = adminState.skyCloudsVisible ? "Upper Clouds On" : "Upper Clouds Off";
+  if (skyAdmBadge) skyAdmBadge.textContent = adminState.skyCloudsVisible ? "On" : "Off";
+  admOvercastAuto?.setAttribute("aria-pressed", String(adminState.overcastAuto));
+  if (admCloudSpeed) admCloudSpeed.value = String(adminState.cloudSpeed);
+  if (admCloudSpeedVal) admCloudSpeedVal.textContent = `${adminState.cloudSpeed.toFixed(2)}×`;
+  if (admOvercast) admOvercast.value = String(adminState.overcastVal);
+  if (admOvercastVal) admOvercastVal.textContent = adminState.overcastAuto ? "Auto" : `${Math.round(adminState.overcastVal * 100)}%`;
+  classicSky.userData.setCloudsVisible?.(adminState.skyCloudsVisible);
+  if (adminState.overcastAuto) {
+    const ov = weatherCtrl.getState().overcast;
+    classicSky.userData.setOvercast?.(ov);
+    cloudOceanSky.userData.setOvercast?.(ov);
+  } else {
+    classicSky.userData.setOvercast?.(adminState.overcastVal);
+    cloudOceanSky.userData.setOvercast?.(adminState.overcastVal);
+  }
+  if (doRender) qualityMgr.render();
+}
+admSkyClouds?.addEventListener("click", () => { adminState.skyCloudsVisible = !adminState.skyCloudsVisible; syncSkyAdminUI(); });
+admOvercastAuto?.addEventListener("click", () => { adminState.overcastAuto = !adminState.overcastAuto; syncSkyAdminUI(); });
+admCloudSpeed?.addEventListener("input", () => { adminState.cloudSpeed = Number(admCloudSpeed.value); syncSkyAdminUI(); });
+admOvercast?.addEventListener("input", () => { adminState.overcastAuto = false; adminState.overcastVal = Number(admOvercast.value); syncSkyAdminUI(); });
+
+// Wire Cloud Ocean Admin
+const admOceanVis = document.querySelector("#adm-ocean-vis");
+const admOceanQBtns = Array.from(document.querySelectorAll(".adm-ocean-q-btn"));
+const oceanAdmBadge = document.querySelector("#ocean-cloud-badge");
+function syncOceanAdminUI(doRender = true) {
+  admOceanVis?.setAttribute("aria-pressed", String(adminState.oceanVisible));
+  if (admOceanVis) admOceanVis.textContent = adminState.oceanVisible ? "Ocean On" : "Ocean Off";
+  if (oceanAdmBadge) oceanAdmBadge.textContent = adminState.oceanVisible ? adminState.oceanQuality.toUpperCase() : "Off";
+  cloudOceanSky.visible = adminState.oceanVisible && activeSkyMode === "cloud_ocean";
+  admOceanQBtns.forEach((b) => b.classList.toggle("is-active", b.dataset.oceanQ === adminState.oceanQuality));
+  cloudOceanSky.userData.setQuality?.(adminState.oceanQuality);
+  if (doRender) qualityMgr.render();
+}
+admOceanVis?.addEventListener("click", () => { adminState.oceanVisible = !adminState.oceanVisible; syncOceanAdminUI(); });
+admOceanQBtns.forEach((b) => b.addEventListener("click", () => { adminState.oceanQuality = b.dataset.oceanQ; syncOceanAdminUI(); }));
+
+// Wire Tree & Bark Admin
+const admWoodVis = document.querySelector("#adm-wood-vis");
+const admCanopyVis = document.querySelector("#adm-canopy-vis");
+const admShedAuto = document.querySelector("#adm-shed-auto");
+const admShed = document.querySelector("#adm-shed");
+const admShedVal = document.querySelector("#adm-shed-val");
+const treeAdmBadge = document.querySelector("#tree-admin-badge");
+function syncTreeAdminUI(doRender = true) {
+  admWoodVis?.setAttribute("aria-pressed", String(adminState.woodVisible));
+  if (admWoodVis) admWoodVis.textContent = adminState.woodVisible ? "Wood On" : "Wood Off";
+  admCanopyVis?.setAttribute("aria-pressed", String(adminState.canopyVisible));
+  if (admCanopyVis) admCanopyVis.textContent = adminState.canopyVisible ? "Canopy On" : "Canopy Off";
+  if (treeAdmBadge) treeAdmBadge.textContent = (adminState.woodVisible && adminState.canopyVisible) ? "On" : "Part";
+  sec02Tree.setWoodVisible?.(adminState.woodVisible);
+  sec02Tree.setCanopyVisible?.(adminState.canopyVisible);
+  admShedAuto?.setAttribute("aria-pressed", String(adminState.shedAuto));
+  if (admShedAuto) admShedAuto.textContent = adminState.shedAuto ? "Winter Shed: Auto" : "Winter Shed: Manual";
+  if (admShed) admShed.value = String(adminState.shedVal);
+  if (admShedVal) admShedVal.textContent = adminState.shedAuto ? "Auto" : `${Math.round(adminState.shedVal * 100)}%`;
+  if (doRender) {
+    if (adminState.shedAuto) applySeasonAndWeather();
+    else sec02Tree.setWinterShedOverride?.(adminState.shedVal);
+    qualityMgr.render();
+  }
+}
+admWoodVis?.addEventListener("click", () => { adminState.woodVisible = !adminState.woodVisible; syncTreeAdminUI(); });
+admCanopyVis?.addEventListener("click", () => { adminState.canopyVisible = !adminState.canopyVisible; syncTreeAdminUI(); });
+admShedAuto?.addEventListener("click", () => { adminState.shedAuto = !adminState.shedAuto; syncTreeAdminUI(); });
+admShed?.addEventListener("input", () => { adminState.shedAuto = false; adminState.shedVal = Number(admShed.value); syncTreeAdminUI(); });
+
+// Wire Rocks & Pathway Admin
+const admVisBtns = Array.from(document.querySelectorAll(".adm-vis-btn"));
+const admStoneRoughAuto = document.querySelector("#adm-stone-rough-auto");
+const admStoneRough = document.querySelector("#adm-stone-rough");
+const admStoneRoughVal = document.querySelector("#adm-stone-rough-val");
+const rocksAdmBadge = document.querySelector("#rocks-admin-badge");
+function syncRocksAdminUI(doRender = true) {
+  let onCount = 0;
+  admVisBtns.forEach((b) => {
+    const k = b.dataset.visEl;
+    const on = Boolean(adminState.vis[k]);
+    if (on) onCount++;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-active", on);
+    if (k === "island") islandBase.mesh.visible = on;
+    else sec03Items.setElementVisible?.(k, on);
+  });
+  if (rocksAdmBadge) rocksAdmBadge.textContent = onCount === admVisBtns.length ? "All On" : `${onCount}/${admVisBtns.length}`;
+  admStoneRoughAuto?.setAttribute("aria-pressed", String(adminState.stoneRoughAuto));
+  if (admStoneRoughAuto) admStoneRoughAuto.textContent = adminState.stoneRoughAuto ? "Roughness: Auto" : "Roughness: Manual";
+  if (admStoneRough) admStoneRough.value = String(adminState.stoneRoughVal);
+  if (admStoneRoughVal) admStoneRoughVal.textContent = adminState.stoneRoughAuto ? "Auto" : adminState.stoneRoughVal.toFixed(2);
+  if (doRender) {
+    if (adminState.stoneRoughAuto) applySeasonAndWeather();
+    else sec03Items.applyAdminOverrides?.({ stoneRoughness: adminState.stoneRoughVal });
+    qualityMgr.render();
+  }
+}
+admVisBtns.forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.visEl;
+  adminState.vis[k] = !adminState.vis[k];
+  syncRocksAdminUI();
+}));
+admStoneRoughAuto?.addEventListener("click", () => { adminState.stoneRoughAuto = !adminState.stoneRoughAuto; syncRocksAdminUI(); });
+admStoneRough?.addEventListener("input", () => { adminState.stoneRoughAuto = false; adminState.stoneRoughVal = Number(admStoneRough.value); syncRocksAdminUI(); });
+
+// Wire Water & Ice Admin
+const admWaterVis = document.querySelector("#adm-water-vis");
+const admMistVis = document.querySelector("#adm-mist-vis");
+const admIceAuto = document.querySelector("#adm-ice-auto");
+const admFlowAuto = document.querySelector("#adm-flow-auto");
+const admIce = document.querySelector("#adm-ice");
+const admFlow = document.querySelector("#adm-flow");
+const admIceVal = document.querySelector("#adm-ice-val");
+const admFlowVal = document.querySelector("#adm-flow-val");
+const waterAdmBadge = document.querySelector("#water-admin-badge");
+function syncWaterAdminUI(doRender = true) {
+  admWaterVis?.setAttribute("aria-pressed", String(adminState.waterVisible));
+  if (admWaterVis) admWaterVis.textContent = adminState.waterVisible ? "Water On" : "Water Off";
+  admMistVis?.setAttribute("aria-pressed", String(adminState.mistVisible));
+  if (admMistVis) admMistVis.textContent = adminState.mistVisible ? "Mist On" : "Mist Off";
+  sec03Items.setElementVisible?.("water", adminState.waterVisible);
+  sec03Items.setElementVisible?.("mist", adminState.mistVisible);
+  admIceAuto?.setAttribute("aria-pressed", String(adminState.iceAuto));
+  admFlowAuto?.setAttribute("aria-pressed", String(adminState.flowAuto));
+  if (admIce) admIce.value = String(adminState.iceVal);
+  if (admFlow) admFlow.value = String(adminState.flowVal);
+  if (admIceVal) admIceVal.textContent = adminState.iceAuto ? "Auto" : `${Math.round(adminState.iceVal * 100)}%`;
+  if (admFlowVal) admFlowVal.textContent = adminState.flowAuto ? "Auto" : `${adminState.flowVal.toFixed(2)}×`;
+  if (waterAdmBadge) waterAdmBadge.textContent = !adminState.waterVisible ? "Off" : (!adminState.iceAuto ? `${Math.round(adminState.iceVal * 100)}% Ice` : "Live");
+  if (doRender) {
+    if (adminState.iceAuto && adminState.flowAuto) applySeasonAndWeather();
+    else sec03Items.applyAdminOverrides?.({
+      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
+      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
+    });
+    qualityMgr.render();
+  }
+}
+admWaterVis?.addEventListener("click", () => { adminState.waterVisible = !adminState.waterVisible; syncWaterAdminUI(); });
+admMistVis?.addEventListener("click", () => { adminState.mistVisible = !adminState.mistVisible; syncWaterAdminUI(); });
+admIceAuto?.addEventListener("click", () => { adminState.iceAuto = !adminState.iceAuto; syncWaterAdminUI(); });
+admFlowAuto?.addEventListener("click", () => { adminState.flowAuto = !adminState.flowAuto; syncWaterAdminUI(); });
+admIce?.addEventListener("input", () => { adminState.iceAuto = false; adminState.iceVal = Number(admIce.value); syncWaterAdminUI(); });
+admFlow?.addEventListener("input", () => { adminState.flowAuto = false; adminState.flowVal = Number(admFlow.value); syncWaterAdminUI(); });
+
+// Wire Shadows Admin
+const admCanopyShad = document.querySelector("#adm-canopy-shad");
+const admDriftShad = document.querySelector("#adm-drift-shad");
+function syncShadowsAdminUI(doRender = true) {
+  admCanopyShad?.setAttribute("aria-pressed", String(adminState.canopyShad));
+  admDriftShad?.setAttribute("aria-pressed", String(adminState.driftShad));
+  sec02Tree.setCanopyShadows?.(adminState.canopyShad);
+  sec02Tree.setDriftingShadows?.(adminState.driftShad);
+  leafSystem.mesh.castShadow = adminState.driftShad;
+  if (doRender) qualityMgr.render();
+}
+admCanopyShad?.addEventListener("click", () => { adminState.canopyShad = !adminState.canopyShad; syncShadowsAdminUI(); });
+admDriftShad?.addEventListener("click", () => { adminState.driftShad = !adminState.driftShad; syncShadowsAdminUI(); });
+
+// Per-section reset handlers (supports batch=true so Reset All runs ONE single render!)
+function resetSingleSection(moduleId, { batch = false } = {}) {
+  if (moduleId === "celestial-module" || moduleId === "time-module") {
+    worldPhysics.setMoonElongation(162);
+    const dn = dayNightCtrl.setTimeOfDay(DAY_NIGHT_PRESETS.sunset.hour, { instant: true, cancelAuto: true });
+    if (!batch) applySunState({ azimuth: dn.azimuth, elevation: dn.elevation, rotation: false, revolution: false });
+  } else if (moduleId === "camera-module") {
+    cameraCtrl.reset({ instant: batch });
+  } else if (moduleId === "quality-module") {
+    qualityMgr.apply("default");
+  } else if (moduleId === "wind-module") {
+    windCtrl.setParams({ enabled: false, intensity: 0.58, direction: 18, speed: 1, turbulence: 0.38, autoRotate: false }, { instant: true });
+    ["tree", "grass", "leaves", "clouds", "water"].forEach((k) => windCtrl.setElement(k, { enabled: true, weight: 1 }));
+    syncWindToScene();
+  } else if (moduleId === "leaves-module") {
+    leafSystem.reset();
+    leafSystem.setParams({ enabled: false });
+    matchTreeLeaves = true;
+    sec02Tree.setMatchTreeLeaves?.(true);
+    leavesMatchTreeBtn?.setAttribute("aria-pressed", "true");
+  } else if (moduleId === "grass-module") {
+    syncGrassUI(sec03Items.resetGrass());
+  } else if (moduleId === "season-module") {
+    worldPhysics.setEpochDays(SEASON_EPOCH_MID.autumn);
+    seasonCtrl.setSeason("autumn", { instant: true });
+  } else if (moduleId === "weather-module") {
+    weatherCtrl.setOptions({ intensity: 1, particleDensity: 1, transitionSpeed: 1.2, autoWeather: false });
+    weatherCtrl.setWeather("clear", { instant: true });
+  } else if (moduleId === "sky-admin-module") {
+    adminState.skyCloudsVisible = true;
+    adminState.cloudSpeed = 1.0;
+    adminState.overcastAuto = true;
+    adminState.overcastVal = 0.0;
+    if (!batch) syncSkyAdminUI();
+  } else if (moduleId === "ocean-cloud-module") {
+    adminState.oceanVisible = true;
+    adminState.oceanQuality = "high";
+    if (!batch) syncOceanAdminUI();
+  } else if (moduleId === "tree-admin-module") {
+    adminState.woodVisible = true;
+    adminState.canopyVisible = true;
+    adminState.shedAuto = true;
+    adminState.shedVal = 0.0;
+    if (!batch) syncTreeAdminUI();
+  } else if (moduleId === "rocks-admin-module") {
+    adminState.vis = { pathway: true, boulders: true, pebbles: true, island: true, turf: true, roots: true };
+    adminState.stoneRoughAuto = true;
+    adminState.stoneRoughVal = 0.78;
+    if (!batch) syncRocksAdminUI();
+  } else if (moduleId === "water-admin-module") {
+    adminState.waterVisible = true;
+    adminState.mistVisible = true;
+    adminState.iceAuto = true;
+    adminState.flowAuto = true;
+    adminState.iceVal = 0.0;
+    adminState.flowVal = 1.0;
+    if (!batch) syncWaterAdminUI();
+  } else if (moduleId === "shadows-admin-module") {
+    adminState.canopyShad = true;
+    adminState.driftShad = true;
+    if (!batch) syncShadowsAdminUI();
+  }
+  if (!batch) {
+    applySeasonAndWeather();
+    syncLiveCycleBar();
+    qualityMgr.render();
+  }
+}
+
+function resetAllAdminSections() {
+  liveCycleActive = false;
+  sunState.rotation = false;
+  sunState.revolution = false;
+  worldPhysics.setOptions({ autoRotate: false, autoRevolve: false });
+  for (const k of Object.keys(sectionLocks)) sectionLocks[k] = false;
+  syncLockPills();
+  [
+    "celestial-module", "camera-module", "quality-module", "wind-module",
+    "leaves-module", "grass-module", "season-module", "weather-module",
+    "sky-admin-module", "ocean-cloud-module", "tree-admin-module",
+    "rocks-admin-module", "water-admin-module", "shadows-admin-module",
+  ].forEach((id) => resetSingleSection(id, { batch: true }));
+  worldPhysics.setEpochDays(SEASON_EPOCH_MID.autumn);
+  seasonCtrl.setSeason("autumn", { instant: true });
+  const dnSunset = dayNightCtrl.setTimeOfDay(DAY_NIGHT_PRESETS.sunset.hour, { instant: true, cancelAuto: true });
+  weatherCtrl.setWeather("clear", { instant: true });
+  // Sync all admin UI widgets in one clean pass, then render ONCE!
+  syncSkyAdminUI(false);
+  syncOceanAdminUI(false);
+  syncTreeAdminUI(false);
+  syncRocksAdminUI(false);
+  syncWaterAdminUI(false);
+  syncShadowsAdminUI(false);
+  applySeasonAndWeather();
+  applySunState({ azimuth: dnSunset.azimuth, elevation: dnSunset.elevation, rotation: false, revolution: false });
+  syncLiveCycleBar();
+  saveUserSettingsNow();
+  qualityMgr.render();
+}
+
+resetAllBtn?.addEventListener("click", resetAllAdminSections);
+
+// -------------------------------------------------------------------------
+// Admin Saved Presets Manager (Built-in + User Custom Snapshots)
+// -------------------------------------------------------------------------
+const PRESETS_STORAGE_KEY = "autumn-admin-presets-v1";
+const presetAddBtn = document.querySelector("#preset-add-btn");
+const presetSaveForm = document.querySelector("#preset-save-form");
+const presetNameInput = document.querySelector("#preset-name-input");
+const presetCancelBtn = document.querySelector("#preset-cancel-btn");
+const presetListEl = document.querySelector("#preset-list");
+const presetSelectEl = document.querySelector("#preset-select");
+
+function captureFullSnapshot() {
+  const w = windCtrl.getState();
+  const l = leafSystem.getState();
+  const g = sec03Items.getGrass();
+  const wx = weatherCtrl.getState();
+  const dn = dayNightCtrl.getState();
+  const wp = worldPhysics.getState();
+  const q = qualityMgr.getState();
+  return {
+    epochDays: Math.floor(((wp.epochDays % 365) + 365) % 365),
+    season: seasonCtrl.getState().id,
+    timeOfDay: Number(dn.timeOfDay.toFixed(3)),
+    sun: {
+      azimuth: Number(sunState.azimuth.toFixed(1)),
+      elevation: Number(sunState.elevation.toFixed(1)),
+      intensity: Number(sunState.intensity.toFixed(2)),
+      warmth: Math.round(sunState.warmth),
+      exposure: Number(sunState.exposure.toFixed(2)),
+      shadows: Boolean(sunState.shadows),
+      rotation: Boolean(sunState.rotation),
+      revolution: Boolean(sunState.revolution),
+    },
+    moonElongationDeg: Number((wp.moonElongationDeg ?? 162).toFixed(1)),
+    weather: wx.id,
+    wx: {
+      intensity: Number((wx.intensity ?? 1).toFixed(2)),
+      particleDensity: Number((wx.particleDensity ?? 1).toFixed(2)),
+      transitionSpeed: Number((wx.transitionSpeed ?? 1.2).toFixed(2)),
+      autoWeather: Boolean(wx.autoWeather),
+    },
+    wind: {
+      enabled: Boolean(w.enabled),
+      preset: w.preset,
+      intensity: Number(w.intensity.toFixed(2)),
+      direction: Number(w.direction.toFixed(1)),
+      speed: Number(w.speed.toFixed(2)),
+      turbulence: Number(w.turbulence.toFixed(2)),
+      autoRotate: Boolean(w.autoRotate),
+      elements: w.elements,
+    },
+    leaves: {
+      enabled: Boolean(l.enabled),
+      preset: l.preset,
+      density: l.density,
+      fallSpeed: Number(l.fallSpeed.toFixed(2)),
+      spawnRate: Number(l.spawnRate.toFixed(2)),
+      leafSize: Number(l.leafSize.toFixed(2)),
+      windInfluence: Number(l.windInfluence.toFixed(2)),
+    },
+    matchTreeLeaves: Boolean(matchTreeLeaves),
+    grass: {
+      enabled: Boolean(g.enabled),
+      style: g.style,
+      texture: g.texture,
+      area: g.area,
+      density: Number(g.density.toFixed(2)),
+      height: Number(g.height.toFixed(2)),
+      width: Number(g.width.toFixed(2)),
+      outerRange: Number(g.outerRange.toFixed(2)),
+      innerStart: Number(g.innerStart.toFixed(2)),
+      clumpiness: Number(g.clumpiness.toFixed(2)),
+      turfBlend: Number(g.turfBlend.toFixed(2)),
+      windSway: Number((g.windSway ?? 1).toFixed(2)),
+      seasonalGrowth: Boolean(g.seasonalGrowth ?? true),
+    },
+    skyMode: activeSkyMode,
+    quality: q.id === "manual" ? "default" : q.id,
+    admin: JSON.parse(JSON.stringify(adminState)),
+    locks: { ...sectionLocks },
+  };
+}
+
+function applyFullSnapshot(snap) {
+  if (!snap) return;
+  if (typeof snap.skyMode === "string") setSkyMode(snap.skyMode);
+  if (typeof snap.quality === "string") qualityMgr.apply(snap.quality);
+  if (typeof snap.epochDays === "number") {
+    worldPhysics.setEpochDays(snap.epochDays);
+    seasonCtrl.setFromEpochDays(snap.epochDays);
+  } else if (snap.season) {
+    worldPhysics.setEpochDays(SEASON_EPOCH_MID[snap.season] ?? 273);
+    seasonCtrl.setSeason(snap.season, { instant: true });
+  }
+  if (typeof snap.moonElongationDeg === "number") worldPhysics.setMoonElongation(snap.moonElongationDeg);
+  let dnSnap = null;
+  if (typeof snap.timeOfDay === "number") {
+    dnSnap = dayNightCtrl.setTimeOfDay(snap.timeOfDay, { instant: true, cancelAuto: true });
+  }
+  if (snap.weather) weatherCtrl.setWeather(snap.weather, { instant: true });
+  if (snap.wx) weatherCtrl.setOptions(snap.wx);
+  if (snap.wind) {
+    windCtrl.setParams(snap.wind, { instant: true });
+    if (snap.wind.elements) {
+      for (const [k, v] of Object.entries(snap.wind.elements)) {
+        if (v && typeof v === "object") windCtrl.setElement(k, v);
+      }
+    }
+  }
+  if (typeof snap.matchTreeLeaves === "boolean") {
+    matchTreeLeaves = snap.matchTreeLeaves;
+    sec02Tree.setMatchTreeLeaves?.(matchTreeLeaves);
+    leavesMatchTreeBtn?.setAttribute("aria-pressed", String(matchTreeLeaves));
+  }
+  if (snap.leaves) leafSystem.setParams(snap.leaves);
+  if (snap.grass) syncGrassUI(sec03Items.setGrass(snap.grass));
+  if (snap.admin) {
+    Object.assign(adminState, snap.admin);
+    if (snap.admin.vis) adminState.vis = { ...adminState.vis, ...snap.admin.vis };
+  }
+  if (snap.locks) {
+    Object.assign(sectionLocks, snap.locks);
+    syncLockPills();
+  }
+  syncSkyAdminUI(false);
+  syncOceanAdminUI(false);
+  syncTreeAdminUI(false);
+  syncRocksAdminUI(false);
+  syncWaterAdminUI(false);
+  syncShadowsAdminUI(false);
+  syncWindToScene();
+  applySeasonAndWeather();
+  if (snap.sun) applySunState(snap.sun, true);
+  else if (dnSnap) applySunState({ azimuth: dnSnap.azimuth, elevation: dnSnap.elevation, rotation: false, revolution: false }, true);
+  else applySunState({ rotation: false, revolution: false }, true);
+  if (!adminState.shedAuto) sec02Tree.setWinterShedOverride?.(adminState.shedVal);
+  if (!adminState.stoneRoughAuto || !adminState.iceAuto || !adminState.flowAuto) {
+    sec03Items.applyAdminOverrides?.({
+      stoneRoughness: adminState.stoneRoughAuto ? null : adminState.stoneRoughVal,
+      iceFreeze: adminState.iceAuto ? null : adminState.iceVal,
+      flowSpeed: adminState.flowAuto ? null : adminState.flowVal,
+    });
+  }
+  syncLiveCycleBar();
+  saveUserSettingsNow();
+  qualityMgr.render();
+}
+
+const BUILTIN_PRESETS = [
+  {
+    id: "builtin-autumn-sunset",
+    name: "Autumn Sunset",
+    builtin: true,
+    snapshot: { epochDays: 273, season: "autumn", timeOfDay: DAY_NIGHT_PRESETS.sunset.hour, moonElongationDeg: 162, weather: "clear", wind: { enabled: false, intensity: 0.58, direction: 18, speed: 1, turbulence: 0.38 }, leaves: { enabled: false }, matchTreeLeaves: true },
+  },
+  {
+    id: "builtin-spring-rain",
+    name: "Spring Rain",
+    builtin: true,
+    snapshot: { epochDays: 90, season: "spring", timeOfDay: DAY_NIGHT_PRESETS.morning.hour, weather: "heavy_rain", wind: { enabled: true, preset: "breeze", intensity: 0.58, direction: 25, speed: 1, turbulence: 0.42 }, leaves: { enabled: true, preset: "breeze" }, matchTreeLeaves: true },
+  },
+  {
+    id: "builtin-winter-snow",
+    name: "Winter Snow",
+    builtin: true,
+    snapshot: { epochDays: 21, season: "winter", timeOfDay: DAY_NIGHT_PRESETS.noon.hour, weather: "heavy_snow", wind: { enabled: true, preset: "calm", intensity: 0.32, direction: 12, speed: 0.85, turbulence: 0.25 }, leaves: { enabled: false }, matchTreeLeaves: true },
+  },
+  {
+    id: "builtin-full-moon",
+    name: "Full Moon",
+    builtin: true,
+    snapshot: { epochDays: 273, season: "autumn", timeOfDay: DAY_NIGHT_PRESETS.night.hour, moonElongationDeg: 178, weather: "clear", wind: { enabled: false, intensity: 0.3, direction: 18, speed: 0.8, turbulence: 0.2 }, leaves: { enabled: false }, matchTreeLeaves: true },
+  },
+];
+
+let customPresets = [];
+let activePresetId = "";
+
+function loadCustomPresets() {
+  try {
+    const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    customPresets = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    customPresets = [];
+  }
+}
+
+function saveCustomPresets() {
+  try {
+    localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(customPresets));
+  } catch {}
+}
+
+function activatePresetById(id) {
+  const all = [...BUILTIN_PRESETS, ...customPresets];
+  const found = all.find((p) => p.id === id);
+  if (!found) return null;
+  activePresetId = found.id;
+  applyFullSnapshot(found.snapshot);
+  renderPresetList();
+  return found;
+}
+
+function renderPresetList() {
+  const all = [...BUILTIN_PRESETS, ...customPresets];
+  if (presetListEl) {
+    presetListEl.innerHTML = "";
+    all.forEach((p) => {
+      const wrap = document.createElement("span");
+      wrap.className = `preset-chip-wrap${p.id === activePresetId ? " is-active" : ""}`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-chip-btn";
+      btn.textContent = p.name;
+      btn.dataset.presetId = p.id;
+      btn.addEventListener("click", () => activatePresetById(p.id));
+      wrap.appendChild(btn);
+      if (!p.builtin) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "preset-chip-del";
+        del.textContent = "×";
+        del.title = `Delete preset "${p.name}"`;
+        del.setAttribute("aria-label", del.title);
+        del.addEventListener("click", () => {
+          customPresets = customPresets.filter((c) => c.id !== p.id);
+          if (activePresetId === p.id) activePresetId = "";
+          saveCustomPresets();
+          renderPresetList();
+        });
+        wrap.appendChild(del);
+      }
+      presetListEl.appendChild(wrap);
+    });
+  }
+  if (presetSelectEl) {
+    presetSelectEl.innerHTML = `<option value="">Choose...</option>`;
+    all.forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.builtin ? p.name : `★ ${p.name}`;
+      if (p.id === activePresetId) opt.selected = true;
+      presetSelectEl.appendChild(opt);
+    });
+  }
+}
+
+presetAddBtn?.addEventListener("click", () => {
+  if (!presetSaveForm) return;
+  const open = presetSaveForm.hidden;
+  presetSaveForm.hidden = !open;
+  if (open) {
+    if (presetNameInput) presetNameInput.value = "";
+    presetNameInput?.focus();
+  }
+});
+presetCancelBtn?.addEventListener("click", () => {
+  if (presetSaveForm) presetSaveForm.hidden = true;
+});
+presetSaveForm?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = (presetNameInput?.value || "").trim();
+  if (!name) return;
+  const newPreset = {
+    id: `custom-${Date.now()}`,
+    name,
+    builtin: false,
+    snapshot: captureFullSnapshot(),
+  };
+  customPresets.push(newPreset);
+  activePresetId = newPreset.id;
+  saveCustomPresets();
+  presetSaveForm.hidden = true;
+  if (presetNameInput) presetNameInput.value = "";
+  renderPresetList();
+});
+presetSelectEl?.addEventListener("change", () => {
+  if (presetSelectEl.value) activatePresetById(presetSelectEl.value);
+});
+loadCustomPresets();
+renderPresetList();
+
+window.__AUTUMN_SCENE__.saveCustomPreset = (name) => {
+  const clean = String(name || "").trim();
+  if (!clean) return null;
+  const np = { id: `custom-${Date.now()}`, name: clean, builtin: false, snapshot: captureFullSnapshot() };
+  customPresets.push(np);
+  activePresetId = np.id;
+  saveCustomPresets();
+  renderPresetList();
+  return np;
+};
+window.__AUTUMN_SCENE__.activatePreset = (id) => activatePresetById(id);
+window.__AUTUMN_SCENE__.listPresets = () => [...BUILTIN_PRESETS, ...customPresets].map((p) => ({ id: p.id, name: p.name, builtin: Boolean(p.builtin) }));
+
+// Inject sleek per-section Reset icon sibling right beside every .module-header (zero nested buttons!)
+document.querySelectorAll(".panel-module").forEach((mod) => {
+  if (mod.id === "export-module") return;
+  const header = mod.querySelector(":scope > .module-header");
+  if (!header) return;
+  const bar = document.createElement("div");
+  bar.className = "module-bar";
+  const rBtn = document.createElement("button");
+  rBtn.type = "button";
+  rBtn.className = "sec-reset-btn";
+  rBtn.dataset.resetSec = mod.id;
+  rBtn.title = `Reset ${header.querySelector("strong")?.textContent || "section"}`;
+  rBtn.setAttribute("aria-label", rBtn.title);
+  rBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+  rBtn.addEventListener("click", () => resetSingleSection(mod.id));
+  mod.insertBefore(bar, header);
+  bar.appendChild(header);
+  bar.appendChild(rBtn);
+});
+
+// Restore saved Pin & Stretch width preferences
+try {
+  const savedW = Number(localStorage.getItem("autumn-admin-width"));
+  if (Number.isFinite(savedW) && savedW >= 256 && savedW <= 540) dockWidth = savedW;
+  if (localStorage.getItem("autumn-admin-pin") === "1") panelPinned = true;
+} catch {}
+document.documentElement.style.setProperty("--dock-w", `${dockWidth}px`);
+if (panelPinned) {
+  document.body.classList.add("panel-pinned");
+  panelPinBtn?.setAttribute("aria-pressed", "true");
+}
 
 initializeScene();
 rafId = requestAnimationFrame(animate);

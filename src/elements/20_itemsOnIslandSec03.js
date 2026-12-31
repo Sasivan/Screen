@@ -3207,6 +3207,39 @@ export function createItemsOnIslandSec03({
     resetGrass() {
       return applyGrassConfig({ ...DEFAULT_GRASS_CONFIG });
     },
+    setElementVisible(key, on) {
+      const v = Boolean(on);
+      if (key === 'pathway') pavers.visible = v;
+      else if (key === 'boulders') boulderMeshes.forEach((b) => { b.visible = v; });
+      else if (key === 'pebbles') { pebblesA.visible = v; pebblesB.visible = v; }
+      else if (key === 'water') {
+        waterGroup.traverse((o) => {
+          if (o !== mistMesh && o !== splashMesh && o !== dropletMesh && o !== waterGroup) o.visible = v;
+        });
+      } else if (key === 'mist') {
+        mistMesh.visible = v;
+        splashMesh.visible = v;
+        dropletMesh.visible = v;
+      } else if (key === 'roots') hangingRoots.visible = v;
+      else if (key === 'turf') { innerTurf.visible = v; outerTurf.visible = v; }
+    },
+    applyAdminOverrides({ stoneRoughness = null, iceFreeze = null, flowSpeed = null } = {}) {
+      if (stoneRoughness !== null && Number.isFinite(stoneRoughness)) {
+        paverMat.roughness = THREE.MathUtils.clamp(stoneRoughness, 0.25, 0.96);
+        boulderMat.roughness = THREE.MathUtils.clamp(stoneRoughness + 0.04, 0.25, 0.96);
+      }
+      if (iceFreeze !== null && Number.isFinite(iceFreeze)) {
+        const f = THREE.MathUtils.clamp(iceFreeze, 0, 1);
+        streamFreezeLevel = f;
+        if (reflectiveWater) reflectiveWater.visible = f < 0.82;
+        for (const wm of [streamMat, cascadeMat, veilMat]) wm.uniforms.uFreeze.value = f;
+        if (paverMat.userData.uFreeze) paverMat.userData.uFreeze.value = f;
+        if (boulderMat.userData.uFreeze) boulderMat.userData.uFreeze.value = f;
+      }
+      if (flowSpeed !== null && Number.isFinite(flowSpeed)) {
+        waterFlowMul = THREE.MathUtils.clamp(flowSpeed, 0, 3.0);
+      }
+    },
     dispose() {
       innerTurfGeo.dispose();
       outerTurfGeo.dispose();
