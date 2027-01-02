@@ -416,28 +416,41 @@ function startSignalWatcher() {
   if (fs.existsSync(SIGNAL_FILE)) {
     try { fs.unlinkSync(SIGNAL_FILE); } catch (e) {}
   }
-  
-  const signalWatcher = watch(SIGNAL_FILE, {
+
+  // Watch the repo root for signal file changes
+  const signalWatcher = watch(REPO_ROOT, {
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
   });
-  
-  signalWatcher.on('change', () => {
-    try {
-      const signal = fs.readFileSync(SIGNAL_FILE, 'utf-8').trim().toUpperCase();
-      fs.unlinkSync(SIGNAL_FILE); // Clear signal
-      
-      if (signal === 'PAUSE') {
-        pause();
-      } else if (signal === 'RESUME') {
-        resume();
-      }
-    } catch (e) {
-      // Ignore signal file errors
+
+  signalWatcher.on('add', (filePath) => {
+    if (path.basename(filePath) === '.git-sync-signal') {
+      handleSignalFile(filePath);
     }
   });
-  
+
+  signalWatcher.on('change', (filePath) => {
+    if (path.basename(filePath) === '.git-sync-signal') {
+      handleSignalFile(filePath);
+    }
+  });
+
   signalWatcher.on('error', (error) => log('DEBUG', `Signal watcher error: ${error.message}`));
+}
+
+function handleSignalFile(filePath) {
+  try {
+    const signal = fs.readFileSync(filePath, 'utf-8').trim().toUpperCase();
+    fs.unlinkSync(filePath); // Clear signal
+
+    if (signal === 'PAUSE') {
+      pause();
+    } else if (signal === 'RESUME') {
+      resume();
+    }
+  } catch (e) {
+    // Ignore signal file errors
+  }
 }
 
 // Stop watcher
