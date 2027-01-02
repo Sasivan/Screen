@@ -9,3 +9,22 @@ public/models/*
 !public/models/autumn-maple.glb
 public/textures/
 agent-reach
+
+# Git sync exclusions
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.sqlite
+*.db
+*.log
+.config/orca/
+.lightning/
+orca-proxy/
+tatus
+tatus -sb
+.git-sync.log
+.git-sync.pid
+.git-sync-state.json
