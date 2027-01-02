@@ -595,20 +595,20 @@ async function main() {
         process.exit(0);
       }
       try {
-        process.kill(existingPid, 'SIGUSR1'); // Custom signal for pause
+        fs.writeFileSync(SIGNAL_FILE, 'PAUSE');
         log('INFO', 'Pause signal sent');
       } catch (e) {
         log('ERROR', `Failed to pause: ${e.message}`);
       }
       break;
-      
+
     case 'resume':
       if (!existingPid) {
         log('INFO', 'Git sync not running');
         process.exit(0);
       }
       try {
-        process.kill(existingPid, 'SIGUSR2'); // Custom signal for resume
+        fs.writeFileSync(SIGNAL_FILE, 'RESUME');
         log('INFO', 'Resume signal sent');
       } catch (e) {
         log('ERROR', `Failed to resume: ${e.message}`);
